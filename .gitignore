@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-emulador
+.env
+.env.local
+.firebase
+.firebaserc
+*.log
+testes/app/telas
