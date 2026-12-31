@@ -1,0 +1,844 @@
+rules_version = '2';
+
+// Gestão Financeira: regras de segurança (Etapa 1)
+//
+// 1. Só entra quem usa conta Google e está ativo em /autorizados (RF002, RF007).
+// 2. Cada pessoa só alcança /usuarios/{uid} com o próprio uid (RF004, RN08).
+// 3. Toda escrita que mexe em dinheiro cria UM documento em /operacoes, na mesma
+//    transação. Ele guarda o estado anterior e o efeito em cada saldo ou fatura,
+//    e as regras conferem os dois lados (RNF028, RNF030, RNF033).
+// 4. Compra de fatura paga não muda até o estorno (RF036).
+// 5. O administrador não vê a área financeira de ninguém. Só lê, sem gravar, se a própria
+//    pessoa gerar um código de suporte, e por cerca de 30 minutos.
+// Valores: inteiros em centavos. Datas: texto 'AAAA-MM-DD'. Meses: 'AAAA-MM'.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Identidade ----------
+
+    function emailDoToken() {
+      return request.auth.token.email.lower();
+    }
+
+    function entrouComGoogle() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function autorizacao() {
+      return get(/databases/$(database)/documents/autorizados/$(emailDoToken())).data;
+    }
+
+    function autorizado() {
+      return entrouComGoogle() && autorizacao().ativo == true;
+    }
+
+    function administrador() {
+      return autorizado() && autorizacao().papel == 'admin';
+    }
+
+    function dono(uid) {
+      return entrouComGoogle() && request.auth.uid == uid && autorizacao().ativo == true;
+    }
+
+    // ---------- Suporte técnico com código ----------
+
+    function suporteAtual(uid) {
+      return get(/databases/$(database)/documents/usuarios/$(uid)/suporte/atual).data;
+    }
+
+    // Leitura temporária, liberada pela dona dos dados. Nunca vale para gravar.
+    function suporteLiberado(uid) {
+      return administrador()
+        && suporteAtual(uid).tecnicoUid == request.auth.uid
+        && suporteAtual(uid).expiraEm > request.time;
+    }
+
+    function podeLer(uid) {
+      return dono(uid) || suporteLiberado(uid);
+    }
+
+    // ---------- Validação de valores ----------
+
+    function texto(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+
+    function centavosPositivos(v) {
+      return v is int && v > 0 && v <= 100000000000;
+    }
+
+    function dataValida(v) {
+      return v is string
+        && v.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && inicioDoDia(v).day() == int(v[8:10]);
+    }
+
+    function mesValido(v) {
+      return v is string && v.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$');
+    }
+
+    // Meia-noite UTC da data; o fuso de Brasília entra em jaPassou().
+    function inicioDoDia(v) {
+      return timestamp.date(int(v[0:4]), int(v[5:7]), int(v[8:10]));
+    }
+
+    // Verdadeiro quando o dia já terminou em Brasília (UTC-3).
+    function jaPassou(v) {
+      return request.time >= inicioDoDia(v) + duration.value(27, 'h');
+    }
+
+    function novoCarimbo(d) {
+      return d.criadoEm == request.time && d.atualizadoEm == request.time;
+    }
+
+    function carimboAtualizado(antes, depois) {
+      return depois.criadoEm == antes.criadoEm && depois.atualizadoEm == request.time;
+    }
+
+    function mudou() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---------- Lista de acesso (M01) ----------
+    // O primeiro administrador é criado no console do Firebase.
+
+    match /autorizados/{email} {
+      allow get: if (entrouComGoogle() && emailDoToken() == email) || administrador();
+      allow list: if administrador();
+      allow create: if administrador()
+        && email == email.lower()
+        && email.matches('^[a-z0-9.+_-]+@gmail[.]com$')
+        && request.resource.data.keys().hasOnly(['papel', 'ativo', 'criadoEm', 'criadoPor'])
+        && request.resource.data.papel == 'usuario'
+        && request.resource.data.ativo == true
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.criadoPor == request.auth.uid;
+      // Um administrador não altera nem remove outro, nem a si mesmo.
+      allow update: if administrador()
+        && resource.data.papel == 'usuario'
+        && mudou().hasOnly(['ativo'])
+        && request.resource.data.ativo is bool;
+      allow delete: if administrador() && resource.data.papel == 'usuario';
+    }
+
+    // ---------- Códigos de suporte ----------
+    // A pessoa gera; o administrador usa uma única vez. O código usado fica como registro.
+
+    match /codigosSuporte/{codigo} {
+      allow get: if autorizado()
+        && (resource.data.uid == request.auth.uid
+            || (administrador() && resource.data.usadoPor == null && resource.data.expiraEm > request.time));
+      // Só a dona lista os próprios códigos; o administrador precisa receber o código dela.
+      allow list: if autorizado() && resource.data.uid == request.auth.uid;
+      allow create: if autorizado()
+        && codigo.matches('^[0-9]{8}$')
+        && request.resource.data.keys().hasOnly(['uid', 'criadoEm', 'expiraEm', 'usadoPor', 'usadoEm',
+                                                 'encerradoPor', 'encerradoEm'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.expiraEm is timestamp
+        && request.resource.data.expiraEm > request.time
+        // O aplicativo pede 30 minutos; os 5 a mais toleram relógio adiantado no aparelho.
+        && request.resource.data.expiraEm <= request.time + duration.value(35, 'm')
+        && request.resource.data.usadoPor == null
+        && request.resource.data.usadoEm == null
+        && request.resource.data.encerradoPor == null
+        && request.resource.data.encerradoEm == null;
+      allow update: if usoDoCodigo(codigo) || encerramentoDoCodigo();
+
+      function usoDoCodigo(codigo) {
+        return administrador()
+        && resource.data.uid != request.auth.uid
+        && resource.data.usadoPor == null
+        && resource.data.expiraEm > request.time
+        && resource.data.encerradoEm == null
+        && mudou().hasOnly(['usadoPor', 'usadoEm'])
+        && request.resource.data.usadoPor == request.auth.uid
+        && request.resource.data.usadoEm == request.time
+        && getAfter(/databases/$(database)/documents/usuarios/$(resource.data.uid)/suporte/atual).data.codigo == codigo;
+      }
+      // Cancelar um código ou encerrar o acesso: fica registrado quem encerrou e quando.
+      // O acesso em vigor precisa ser apagado na mesma transação.
+      function encerramentoDoCodigo() {
+        return autorizado()
+          && (resource.data.uid == request.auth.uid || resource.data.usadoPor == request.auth.uid)
+          && resource.data.encerradoEm == null
+          && mudou().hasOnly(['encerradoPor', 'encerradoEm'])
+          && request.resource.data.encerradoPor == request.auth.uid
+          && request.resource.data.encerradoEm == request.time
+          && !existsAfter(/databases/$(database)/documents/usuarios/$(resource.data.uid)/suporte/atual);
+      }
+      // Sem delete: o histórico de acessos é da pessoa e não se apaga.
+    }
+
+    // ---------- Área financeira individual ----------
+
+    match /usuarios/{uid} {
+      function antesDe(colecao, id) {
+        return get(/databases/$(database)/documents/usuarios/$(uid)/$(colecao)/$(id)).data;
+      }
+      function depoisDe(colecao, id) {
+        return getAfter(/databases/$(database)/documents/usuarios/$(uid)/$(colecao)/$(id)).data;
+      }
+      // A operação precisa nascer nesta mesma transação: criadoEm é o horário do pedido
+      // e /operacoes não aceita alteração.
+      function operacaoNova(id) {
+        return depoisDe('operacoes', id).criadoEm == request.time;
+      }
+
+      allow get: if podeLer(uid);
+      allow create, update: if dono(uid)
+        && request.resource.data.keys().hasOnly(['nome', 'email', 'tema', 'cienciaPrivacidadeEm', 'criadoEm', 'atualizadoEm'])
+        && request.resource.data.get('tema', 'escuro') in ['claro', 'escuro', 'automatico']
+        && texto(request.resource.data.nome, 120)
+        && request.resource.data.email == emailDoToken()
+        && request.resource.data.cienciaPrivacidadeEm is timestamp
+        && request.resource.data.atualizadoEm == request.time
+        && (resource == null
+            ? request.resource.data.criadoEm == request.time
+            : request.resource.data.criadoEm == resource.data.criadoEm);
+
+      // ----- Acesso de suporte em vigor -----
+
+      match /suporte/{id} {
+        function codigoAntes(codigo) {
+          return get(/databases/$(database)/documents/codigosSuporte/$(codigo)).data;
+        }
+        function codigoDepois(codigo) {
+          return getAfter(/databases/$(database)/documents/codigosSuporte/$(codigo)).data;
+        }
+        allow get: if dono(uid) || (administrador() && resource.data.tecnicoUid == request.auth.uid);
+        // O acesso nasce junto com o uso do código e termina no mesmo prazo dele.
+        allow create, update: if administrador()
+          && id == 'atual'
+          && request.resource.data.keys().hasOnly(['codigo', 'tecnicoUid', 'expiraEm', 'iniciadoEm'])
+          && request.resource.data.tecnicoUid == request.auth.uid
+          && request.resource.data.iniciadoEm == request.time
+          && codigoAntes(request.resource.data.codigo).usadoPor == null
+          && codigoDepois(request.resource.data.codigo).usadoPor == request.auth.uid
+          && codigoDepois(request.resource.data.codigo).uid == uid
+          && request.resource.data.expiraEm == codigoDepois(request.resource.data.codigo).expiraEm;
+        // A dona encerra quando quiser.
+        allow delete: if dono(uid) || (administrador() && resource.data.tecnicoUid == request.auth.uid);
+      }
+
+      // ----- Contas (M03) -----
+
+      match /contas/{contaId} {
+        function contaValida(c) {
+          return c.keys().hasOnly(['nome', 'tipo', 'saldoInicialCentavos', 'saldoAtualCentavos',
+                                   'ativa', 'emUso', 'operacaoId', 'criadoEm', 'atualizadoEm'])
+            && texto(c.nome, 60)
+            && c.tipo in ['banco', 'dinheiro']
+            && c.saldoInicialCentavos is int
+            && c.saldoAtualCentavos is int
+            && c.ativa is bool
+            && c.emUso is bool;
+        }
+
+        // O saldo só anda pelo efeito declarado numa operação nova, ou junto com
+        // uma correção do saldo inicial, que também exige operação.
+        function saldoCoerente(antes, depois) {
+          let inicial = depois.saldoInicialCentavos - antes.saldoInicialCentavos;
+          let atual = depois.saldoAtualCentavos - antes.saldoAtualCentavos;
+          return depois.operacaoId == antes.operacaoId
+            ? (inicial == 0 && atual == 0)
+            : (operacaoNova(depois.operacaoId)
+               && (depoisDe('operacoes', depois.operacaoId).tipo == 'ajustar_saldo_inicial'
+                   ? (depoisDe('operacoes', depois.operacaoId).alvoId == contaId
+                      && depoisDe('operacoes', depois.operacaoId).antes[contaId] == antes
+                      && inicial != 0 && atual == inicial)
+                   : (inicial == 0 && atual != 0
+                      && depoisDe('operacoes', depois.operacaoId).efeitosContas.get(contaId, 0) == atual)));
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && contaValida(request.resource.data)
+          && request.resource.data.saldoAtualCentavos == request.resource.data.saldoInicialCentavos
+          && request.resource.data.ativa == true
+          && request.resource.data.emUso == false
+          && request.resource.data.operacaoId == null
+          && novoCarimbo(request.resource.data);
+        allow update: if dono(uid)
+          && contaValida(request.resource.data)
+          && carimboAtualizado(resource.data, request.resource.data)
+          && (resource.data.emUso == false
+              || (request.resource.data.emUso == true && request.resource.data.tipo == resource.data.tipo))
+          && saldoCoerente(resource.data, request.resource.data);
+        allow delete: if dono(uid) && resource.data.emUso == false;
+      }
+
+      // ----- Categorias (M06) -----
+
+      match /categorias/{categoriaId} {
+        function categoriaValida(c) {
+          return c.keys().hasOnly(['nome', 'tipo', 'chave', 'ativa', 'emUso', 'criadoEm', 'atualizadoEm'])
+            && texto(c.nome, 40)
+            && c.tipo in ['receita', 'despesa']
+            && c.chave.matches('^' + c.tipo + '_[a-z0-9-]{1,60}$')
+            && c.ativa is bool
+            && c.emUso is bool
+            && depoisDe('chavesCategorias', c.chave).categoriaId == categoriaId;
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && categoriaValida(request.resource.data)
+          && request.resource.data.ativa == true
+          && request.resource.data.emUso == false
+          && novoCarimbo(request.resource.data);
+        allow update: if dono(uid)
+          && categoriaValida(request.resource.data)
+          && request.resource.data.tipo == resource.data.tipo
+          && (resource.data.emUso == false || request.resource.data.emUso == true)
+          && carimboAtualizado(resource.data, request.resource.data);
+        allow delete: if dono(uid) && resource.data.emUso == false;
+      }
+
+      // Reserva do nome: o id do documento é a chave, então não há como repetir (RF048).
+      match /chavesCategorias/{chave} {
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && request.resource.data.keys().hasOnly(['categoriaId'])
+          && depoisDe('categorias', request.resource.data.categoriaId).chave == chave;
+        allow delete: if dono(uid)
+          && (!existsAfter(/databases/$(database)/documents/usuarios/$(uid)/categorias/$(resource.data.categoriaId))
+              || depoisDe('categorias', resource.data.categoriaId).chave != chave);
+      }
+
+      // ----- Cartões (M04) -----
+
+      match /cartoes/{cartaoId} {
+        function cartaoValido(c) {
+          return c.keys().hasOnly(['nome', 'instituicao', 'cor', 'diaFechamento', 'diaVencimento',
+                                   'compraNoDiaDoFechamento', 'contaPagamentoId', 'faturasPagas',
+                                   'ativo', 'emUso', 'operacaoId', 'criadoEm', 'atualizadoEm'])
+            && texto(c.nome, 60)
+            && texto(c.instituicao, 60)
+            && c.cor is string && c.cor.matches('^#[0-9a-fA-F]{6}$')
+            && c.diaFechamento is int && c.diaFechamento >= 1 && c.diaFechamento <= 31
+            && c.diaVencimento is int && c.diaVencimento >= 1 && c.diaVencimento <= 31
+            && c.compraNoDiaDoFechamento in ['fatura_atual', 'proxima_fatura']
+            && c.faturasPagas is list
+            && c.ativo is bool
+            && c.emUso is bool;
+        }
+
+        function contaDePagamentoValida(id) {
+          let conta = depoisDe('contas', id);
+          return conta.tipo == 'banco' && conta.ativa == true && conta.emUso == true;
+        }
+
+        // faturasPagas é a trava que as compras consultam. Ela só muda junto com a fatura.
+        function travaCoerente(antes, depois) {
+          let op = depoisDe('operacoes', depois.operacaoId);
+          let mes = op.faturaMes;
+          let fatura = depoisDe('faturas', cartaoId + '_' + mes);
+          return operacaoNova(depois.operacaoId)
+            && op.tipo in ['pagar_fatura', 'estornar_pagamento']
+            && fatura.operacaoId == depois.operacaoId
+            && (op.tipo == 'pagar_fatura'
+                ? (!(mes in antes.faturasPagas)
+                   && depois.faturasPagas == antes.faturasPagas.concat([mes]))
+                : (mes in antes.faturasPagas
+                   && depois.faturasPagas == antes.faturasPagas.removeAll([mes])));
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && cartaoValido(request.resource.data)
+          && contaDePagamentoValida(request.resource.data.contaPagamentoId)
+          && request.resource.data.faturasPagas == []
+          && request.resource.data.ativo == true
+          && request.resource.data.emUso == false
+          && request.resource.data.operacaoId == null
+          && novoCarimbo(request.resource.data);
+        allow update: if dono(uid)
+          && cartaoValido(request.resource.data)
+          && carimboAtualizado(resource.data, request.resource.data)
+          && (resource.data.emUso == false || request.resource.data.emUso == true)
+          && (request.resource.data.contaPagamentoId == resource.data.contaPagamentoId
+              || contaDePagamentoValida(request.resource.data.contaPagamentoId))
+          && (mudou().hasAny(['faturasPagas', 'operacaoId'])
+              ? (mudou().hasOnly(['faturasPagas', 'operacaoId', 'atualizadoEm'])
+                 && travaCoerente(resource.data, request.resource.data))
+              : true);
+        allow delete: if dono(uid) && resource.data.emUso == false;
+      }
+
+      // ----- Faturas (M04) -----
+      // Id: {cartaoId}_{mês do fechamento}. Aberta, fechada e vencida saem das datas;
+      // só o pagamento é gravado.
+
+      match /faturas/{faturaId} {
+        function faturaValida(f) {
+          return f.keys().hasOnly(['cartaoId', 'mes', 'inicioCiclo', 'fimCiclo', 'dataFechamento',
+                                   'dataVencimento', 'competencia', 'totalCentavos', 'pagamentoId',
+                                   'operacaoId', 'criadoEm', 'atualizadoEm'])
+            && mesValido(f.mes)
+            && faturaId == f.cartaoId + '_' + f.mes
+            && dataValida(f.inicioCiclo)
+            && dataValida(f.fimCiclo)
+            && dataValida(f.dataFechamento)
+            && dataValida(f.dataVencimento)
+            && f.dataFechamento[0:7] == f.mes
+            && f.inicioCiclo <= f.fimCiclo
+            && f.fimCiclo <= f.dataFechamento
+            && f.dataVencimento >= f.dataFechamento
+            && f.competencia == f.dataVencimento[0:7]
+            && f.totalCentavos is int && f.totalCentavos >= 0
+            && operacaoNova(f.operacaoId);
+        }
+
+        function datasIguais(antes, depois) {
+          return !depois.diff(antes).affectedKeys().hasAny(
+            ['inicioCiclo', 'fimCiclo', 'dataFechamento', 'dataVencimento', 'competencia']);
+        }
+
+        // Compras: o total anda exatamente o que a operação declarou.
+        function totalCoerente(antes, depois, op) {
+          return antes.pagamentoId == null && depois.pagamentoId == null
+            && datasIguais(antes, depois)
+            && depois.totalCentavos - antes.totalCentavos == op.efeitosFaturas.get(faturaId, 0);
+        }
+
+        function pagamentoCoerente(antes, depois, op) {
+          return datasIguais(antes, depois)
+            && depois.totalCentavos == antes.totalCentavos
+            && op.faturaMes == depois.mes
+            && depoisDe('cartoes', depois.cartaoId).operacaoId == depois.operacaoId
+            && depoisDe('pagamentosFatura', op.alvoId).operacaoId == depois.operacaoId
+            && depoisDe('pagamentosFatura', op.alvoId).faturaId == faturaId
+            && (op.tipo == 'pagar_fatura'
+                ? (antes.pagamentoId == null && depois.pagamentoId == op.alvoId && jaPassou(antes.fimCiclo))
+                : (antes.pagamentoId == op.alvoId && depois.pagamentoId == null));
+        }
+
+        // Mudança de dias no cartão: só alcança ciclos que ainda não começaram (RN09).
+        function reprogramacaoCoerente(antes, depois, op) {
+          return antes.pagamentoId == null && depois.pagamentoId == null
+            && depois.totalCentavos == antes.totalCentavos
+            && op.alvoId == depois.cartaoId
+            && request.time < inicioDoDia(antes.inicioCiclo) + duration.value(3, 'h');
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && faturaValida(request.resource.data)
+          && novoCarimbo(request.resource.data)
+          && request.resource.data.pagamentoId == null
+          && !(request.resource.data.mes in depoisDe('cartoes', request.resource.data.cartaoId).faturasPagas)
+          && request.resource.data.totalCentavos
+               == depoisDe('operacoes', request.resource.data.operacaoId).efeitosFaturas.get(faturaId, 0);
+        allow update: if dono(uid)
+          && faturaValida(request.resource.data)
+          && carimboAtualizado(resource.data, request.resource.data)
+          && request.resource.data.operacaoId != resource.data.operacaoId
+          && faturaAlterada(resource.data, request.resource.data,
+                            depoisDe('operacoes', request.resource.data.operacaoId));
+
+        function faturaAlterada(antes, depois, op) {
+          return op.tipo in ['pagar_fatura', 'estornar_pagamento']
+            ? pagamentoCoerente(antes, depois, op)
+            : (op.tipo == 'reprogramar_faturas'
+               ? reprogramacaoCoerente(antes, depois, op)
+               : totalCoerente(antes, depois, op));
+        }
+      }
+
+      // ----- Pagamentos de fatura (RF034, RF037) -----
+
+      match /pagamentosFatura/{pagamentoId} {
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && pagamentoNovo(request.resource.data,
+                           depoisDe('operacoes', request.resource.data.operacaoId));
+        // O estorno marca o registro original; nada é apagado.
+        allow update: if dono(uid)
+          && mudou().hasOnly(['situacao', 'estornadoEm', 'operacaoId'])
+          && estornoNovo(resource.data, request.resource.data,
+                         depoisDe('operacoes', request.resource.data.operacaoId));
+
+        function pagamentoNovo(p, op) {
+          let fatura = antesDe('faturas', p.faturaId);
+          let conta = depoisDe('contas', p.contaId);
+          return p.keys().hasOnly(['faturaId', 'cartaoId', 'contaId', 'valorCentavos', 'data',
+                                   'situacao', 'estornadoEm', 'operacaoId', 'criadoEm'])
+            && operacaoNova(p.operacaoId)
+            && op.tipo == 'pagar_fatura'
+            && op.alvoId == pagamentoId
+            && op.efeitosContas.keys().hasOnly([p.contaId])
+            && op.efeitosContas[p.contaId] == 0 - p.valorCentavos
+            && centavosPositivos(p.valorCentavos)
+            && p.valorCentavos == fatura.totalCentavos
+            && p.cartaoId == fatura.cartaoId
+            && dataValida(p.data)
+            && p.data > fatura.fimCiclo
+            && request.time >= inicioDoDia(p.data) + duration.value(3, 'h')
+            && p.situacao == 'efetivado'
+            && p.estornadoEm == null
+            && p.criadoEm == request.time
+            && depoisDe('faturas', p.faturaId).pagamentoId == pagamentoId
+            && conta.operacaoId == p.operacaoId
+            && conta.tipo == 'banco'
+            && conta.ativa == true
+            && conta.emUso == true;
+        }
+
+        function estornoNovo(antes, depois, op) {
+          return antes.situacao == 'efetivado'
+            && depois.situacao == 'estornado'
+            && depois.estornadoEm == request.time
+            && operacaoNova(depois.operacaoId)
+            && op.tipo == 'estornar_pagamento'
+            && op.alvoId == pagamentoId
+            && op.efeitosContas.keys().hasOnly([antes.contaId])
+            && op.efeitosContas[antes.contaId] == antes.valorCentavos
+            && depoisDe('faturas', antes.faturaId).operacaoId == depois.operacaoId
+            && depoisDe('contas', antes.contaId).operacaoId == depois.operacaoId;
+        }
+      }
+
+      // ----- Parcelamentos (M05) -----
+
+      match /parcelamentos/{parcelamentoId} {
+        function parcelamentoValido(p) {
+          return p.keys().hasOnly(['descricao', 'valorTotalCentavos', 'parcelasTotal', 'parcelaInicial',
+                                   'cartaoId', 'categoriaId', 'dataCompra', 'situacao',
+                                   'operacaoId', 'criadoEm', 'atualizadoEm'])
+            && texto(p.descricao, 120)
+            && centavosPositivos(p.valorTotalCentavos)
+            && p.parcelasTotal is int && p.parcelasTotal >= 2 && p.parcelasTotal <= 72
+            && p.parcelaInicial is int && p.parcelaInicial >= 1 && p.parcelaInicial <= p.parcelasTotal
+            && p.valorTotalCentavos >= p.parcelasTotal
+            && dataValida(p.dataCompra)
+            && p.situacao in ['ativo', 'cancelado', 'excluido']
+            && operacaoNova(p.operacaoId);
+        }
+
+        function parcelamentoAlterado(antes, depois, op) {
+          return (antes.situacao == 'ativo'
+                  || (antes.situacao == 'cancelado' && op.tipo == 'editar_movimentacao'))
+            && op.antes[parcelamentoId] == antes
+            && depois.situacao == (op.tipo == 'cancelar_parcelamento' ? 'cancelado'
+                                   : (op.tipo == 'excluir_parcelamento' ? 'excluido' : antes.situacao))
+            && (op.tipo == 'editar_movimentacao'
+                ? (depois.diff(antes).affectedKeys().hasOnly(['valorTotalCentavos', 'operacaoId', 'atualizadoEm'])
+                   && depoisDe('movimentacoes', op.alvoId).parcelamentoId == parcelamentoId)
+                : (op.alvoId == parcelamentoId
+                   && depois.diff(antes).affectedKeys().hasOnly(
+                        ['descricao', 'categoriaId', 'situacao', 'operacaoId', 'atualizadoEm'])));
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && parcelamentoValido(request.resource.data)
+          && novoCarimbo(request.resource.data)
+          && request.resource.data.situacao == 'ativo'
+          && depoisDe('operacoes', request.resource.data.operacaoId).tipo == 'criar_parcelamento'
+          && depoisDe('operacoes', request.resource.data.operacaoId).alvoId == parcelamentoId;
+        allow update: if dono(uid)
+          && parcelamentoValido(request.resource.data)
+          && carimboAtualizado(resource.data, request.resource.data)
+          && parcelamentoAlterado(resource.data, request.resource.data,
+                                  depoisDe('operacoes', request.resource.data.operacaoId));
+      }
+
+      // ----- Movimentações (M02 e parcelas do M05) -----
+
+      match /movimentacoes/{movId} {
+        // -- formato --
+
+        function camposConhecidos(m) {
+          return m.keys().hasOnly(['tipo', 'descricao', 'valorCentavos', 'data', 'competencia', 'status',
+                                   'situacao', 'categoriaId', 'formaPagamento', 'contaId', 'contaDestinoId',
+                                   'cartaoId', 'faturaId', 'faturaMes', 'parcelamentoId', 'parcelaNumero',
+                                   'parcelasTotal', 'operacaoId', 'criadoEm', 'atualizadoEm']);
+        }
+
+        function valoresValidos(m) {
+          return texto(m.descricao, 120)
+            && centavosPositivos(m.valorCentavos)
+            && mesValido(m.competencia)
+            && m.status in ['prevista', 'efetivada']
+            && m.situacao in ['ativa', 'cancelada', 'excluida'];
+        }
+
+        function semCartao(m) {
+          return m.cartaoId == null && m.faturaId == null && m.faturaMes == null
+            && m.parcelamentoId == null && m.parcelaNumero == null && m.parcelasTotal == null
+            && m.competencia == m.data[0:7];
+        }
+
+        function combinacaoValida(m) {
+          return m.tipo == 'receita'
+            ? (semCartao(m) && m.formaPagamento == null && m.contaId is string
+               && m.contaDestinoId == null && m.categoriaId is string)
+            : (m.tipo == 'transferencia'
+               ? (semCartao(m) && m.formaPagamento == null && m.contaId is string
+                  && m.contaDestinoId is string && m.contaDestinoId != m.contaId && m.categoriaId == null)
+               : (m.tipo == 'despesa' && m.categoriaId is string && m.contaDestinoId == null
+                  && (m.formaPagamento == 'credito'
+                      ? (m.contaId == null && m.cartaoId is string && mesValido(m.faturaMes)
+                         && m.faturaId == m.cartaoId + '_' + m.faturaMes)
+                      : (m.formaPagamento in ['dinheiro', 'pix', 'debito', 'boleto']
+                         && m.contaId is string && semCartao(m)))));
+        }
+
+        // -- referências --
+        // Itens inativos continuam válidos onde já estavam, mas não em escolhas novas.
+
+        function categoriaServe(m, anterior) {
+          return m.categoriaId == null || m.categoriaId == anterior
+            || categoriaDisponivel(depoisDe('categorias', m.categoriaId), m.tipo);
+        }
+        function categoriaDisponivel(c, tipo) {
+          return c.tipo == tipo && c.ativa == true && c.emUso == true;
+        }
+        function contaServe(id, anterior, forma) {
+          return id == null
+            || contaDisponivel(depoisDe('contas', id), id == anterior, forma);
+        }
+        function contaDisponivel(c, jaEstava, forma) {
+          return (jaEstava || c.ativa == true)
+            && c.emUso == true
+            && (forma == null || c.tipo == (forma == 'dinheiro' ? 'dinheiro' : 'banco'));
+        }
+        function cartaoServe(m, anterior) {
+          return m.cartaoId == null
+            || cartaoDisponivel(depoisDe('cartoes', m.cartaoId), m.cartaoId == anterior);
+        }
+        function cartaoDisponivel(c, jaEstava) {
+          return (jaEstava || c.ativo == true) && c.emUso == true;
+        }
+
+        function vale(m) {
+          return m.situacao == 'ativa' && m.status == 'efetivada';
+        }
+
+        // -- fatura paga (RF036, RN11) --
+
+        function faturaPaga(m) {
+          return m.cartaoId != null && m.faturaMes in depoisDe('cartoes', m.cartaoId).faturasPagas;
+        }
+
+        // Compra à vista no crédito: a data precisa cair no ciclo da fatura.
+        function cicloConfere(m) {
+          return m.cartaoId == null || m.parcelamentoId != null
+            || dentroDoCiclo(m, depoisDe('faturas', m.faturaId));
+        }
+        function dentroDoCiclo(m, f) {
+          return m.data >= f.inicioCiclo && m.data <= f.fimCiclo && m.competencia == f.competencia;
+        }
+
+        // -- parcelas em lote --
+        // O Firestore permite 20 consultas por transação, então as parcelas conferem
+        // só documentos comuns a todas: operação, parcelamento, cartão e categoria.
+
+        function parcelaNova(m, op) {
+          let p = depoisDe('parcelamentos', m.parcelamentoId);
+          let parte = int(p.valorTotalCentavos / p.parcelasTotal);
+          return op.tipo == 'criar_parcelamento'
+            && op.alvoId == m.parcelamentoId
+            && p.operacaoId == m.operacaoId
+            && movId == m.parcelamentoId + '_' + string(m.parcelaNumero)
+            && m.parcelaNumero is int
+            && m.parcelaNumero >= p.parcelaInicial
+            && m.parcelaNumero <= p.parcelasTotal
+            && m.parcelasTotal == p.parcelasTotal
+            && m.cartaoId == p.cartaoId
+            && m.data == p.dataCompra
+            && m.status == 'efetivada'
+            && m.valorCentavos == (m.parcelaNumero < p.parcelasTotal
+                 ? parte : p.valorTotalCentavos - parte * (p.parcelasTotal - 1))
+            && op.efeitosFaturas[m.faturaId] == m.valorCentavos;
+        }
+
+        function parcelaEmLote(antes, depois, op) {
+          return (op.tipo == 'reprogramar_faturas'
+              ? (op.alvoId == depois.cartaoId && depois.situacao == 'ativa'
+                 && depois.diff(antes).affectedKeys().hasOnly(['competencia', 'operacaoId', 'atualizadoEm']))
+              : (op.alvoId == depois.parcelamentoId
+                 && depoisDe('parcelamentos', depois.parcelamentoId).operacaoId == depois.operacaoId
+                 && depois.diff(antes).affectedKeys().hasOnly(
+                      ['descricao', 'categoriaId', 'situacao', 'operacaoId', 'atualizadoEm'])
+                 && (op.tipo == 'editar_parcelamento'
+                     ? depois.situacao == 'ativa'
+                     : (op.efeitosFaturas[depois.faturaId] == 0 - antes.valorCentavos
+                        && (op.tipo == 'excluir_parcelamento'
+                            ? depois.situacao == 'excluida'
+                            : (op.tipo == 'cancelar_parcelamento'
+                               && depois.situacao == 'cancelada'
+                               && depois.faturaMes >= op.faturaMes))))));
+        }
+
+        // Corrigir uma parcela corrige também o total da compra.
+        function parcelaCorrigida(antes, depois) {
+          return depois.diff(antes).affectedKeys().hasOnly(
+                 ['valorCentavos', 'descricao', 'categoriaId', 'operacaoId', 'atualizadoEm'])
+            && (depois.valorCentavos == antes.valorCentavos
+                || (depoisDe('parcelamentos', depois.parcelamentoId).operacaoId == depois.operacaoId
+                    && depoisDe('parcelamentos', depois.parcelamentoId).valorTotalCentavos
+                         - antesDe('parcelamentos', depois.parcelamentoId).valorTotalCentavos
+                       == depois.valorCentavos - antes.valorCentavos));
+        }
+
+        function criacao(m, op) {
+          return operacaoNova(m.operacaoId)
+            && m.situacao == 'ativa'
+            && combinacaoValida(m)
+            && categoriaServe(m, null)
+            && contaServe(m.contaId, null, m.formaPagamento)
+            && contaServe(m.contaDestinoId, null, null)
+            && cartaoServe(m, null)
+            && !faturaPaga(m)
+            && (m.parcelamentoId != null
+                ? parcelaNova(m, op)
+                : (op.tipo == 'criar_movimentacao' && op.alvoId == movId && cicloConfere(m)));
+        }
+
+        function alteracao(antes, depois, op) {
+          return operacaoNova(depois.operacaoId)
+            && antes.situacao == 'ativa'
+            && op.antes[movId] == antes
+            && depois.tipo == antes.tipo
+            && depois.parcelamentoId == antes.parcelamentoId
+            && combinacaoValida(depois)
+            && !(vale(antes) && faturaPaga(antes))
+            && !(depois.situacao == 'ativa' && faturaPaga(depois))
+            && categoriaServe(depois, antes.categoriaId)
+            && (op.tipo == 'editar_movimentacao'
+                ? (depois.situacao == 'ativa'
+                   && contaServe(depois.contaId, antes.contaId, depois.formaPagamento)
+                   && contaServe(depois.contaDestinoId, antes.contaDestinoId, null)
+                   && cartaoServe(depois, antes.cartaoId)
+                   && cicloConfere(depois)
+                   && op.alvoId == movId
+                   && (antes.parcelamentoId == null || parcelaCorrigida(antes, depois)))
+                : (op.tipo == 'excluir_movimentacao'
+                   ? (antes.parcelamentoId == null
+                      && depois.situacao == 'excluida'
+                      && depois.diff(antes).affectedKeys().hasOnly(['situacao', 'operacaoId', 'atualizadoEm'])
+                      && op.alvoId == movId)
+                   : (antes.parcelamentoId != null && parcelaEmLote(antes, depois, op))));
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && camposConhecidos(request.resource.data)
+          && dataValida(request.resource.data.data)
+          && valoresValidos(request.resource.data)
+          && novoCarimbo(request.resource.data)
+          && criacao(request.resource.data, depoisDe('operacoes', request.resource.data.operacaoId));
+        allow update: if dono(uid)
+          // Campos e data só são reconferidos se mudarem: há um limite de 1.000 expressões.
+          && request.resource.data.keys().hasOnly(resource.data.keys())
+          && (request.resource.data.data == resource.data.data || dataValida(request.resource.data.data))
+          && valoresValidos(request.resource.data)
+          && carimboAtualizado(resource.data, request.resource.data)
+          && alteracao(resource.data, request.resource.data,
+                       depoisDe('operacoes', request.resource.data.operacaoId));
+        // Sem delete: excluir é mudar a situação, e o registro continua no histórico (RF012).
+      }
+
+      // ----- Operações: histórico que só cresce -----
+
+      match /operacoes/{opId} {
+        function semEfeito(op) {
+          return op.efeitosContas.size() == 0 && op.efeitosFaturas.size() == 0;
+        }
+        // -- efeitos de uma movimentação individual --
+        // Conferidos aqui, e não em /movimentacoes, porque cada escrita tem limite próprio
+        // de 1.000 expressões.
+
+        // m chega nulo quando a movimentação não produz efeito (prevista, excluída ou inexistente).
+
+        function vale(m) {
+          return m != null && m.situacao == 'ativa' && m.status == 'efetivada';
+        }
+        function efeitoConta(m, id) {
+          return m == null ? 0
+            : (m.contaId == id
+               ? (m.tipo == 'receita' ? m.valorCentavos : 0 - m.valorCentavos)
+               : (m.contaDestinoId == id ? m.valorCentavos : 0));
+        }
+        function contaConfere(antes, depois, op, opId, id) {
+          let delta = efeitoConta(depois, id) - efeitoConta(antes, id);
+          return delta == 0
+            ? !(id in op.efeitosContas)
+            : (op.efeitosContas[id] == delta && depoisDe('contas', id).operacaoId == opId);
+        }
+        function efeitoFatura(m, id) {
+          return m != null && m.faturaId == id ? m.valorCentavos : 0;
+        }
+        function faturaConfere(antes, depois, op, opId, id) {
+          let delta = efeitoFatura(depois, id) - efeitoFatura(antes, id);
+          return delta == 0
+            ? !(id in op.efeitosFaturas)
+            : (op.efeitosFaturas[id] == delta && depoisDe('faturas', id).operacaoId == opId);
+        }
+
+        // Lista as contas e faturas de antes e de depois, confere cada uma e não aceita outras.
+        function efeitosConferem(antes, depois, op, a, d) {
+          let id = opId;
+          let conta0 = antes == null ? null : antes.contaId;
+          let destino0 = antes == null ? null : antes.contaDestinoId;
+          let fatura0 = antes == null ? null : antes.faturaId;
+          return op.efeitosContas.keys().hasOnly([depois.contaId, depois.contaDestinoId, conta0, destino0])
+            && op.efeitosFaturas.keys().hasOnly([depois.faturaId, fatura0])
+            && (depois.contaId == null || contaConfere(a, d, op, id, depois.contaId))
+            && (depois.contaDestinoId == null || contaConfere(a, d, op, id, depois.contaDestinoId))
+            && (conta0 == null || conta0 == depois.contaId || contaConfere(a, d, op, id, conta0))
+            && (destino0 == null || destino0 == depois.contaDestinoId || contaConfere(a, d, op, id, destino0))
+            && (depois.faturaId == null || faturaConfere(a, d, op, id, depois.faturaId))
+            && (fatura0 == null || fatura0 == depois.faturaId || faturaConfere(a, d, op, id, fatura0));
+        }
+
+        function movimentacaoConfere(op, antes, depois) {
+          return depois.operacaoId == opId
+            && efeitosConferem(antes, depois, op,
+                 vale(antes) ? antes : null, vale(depois) ? depois : null);
+        }
+
+        // O alvo da operação precisa ter sido gravado nesta mesma transação.
+        function alvoGravado(op) {
+          return op.tipo in ['criar_movimentacao', 'editar_movimentacao', 'excluir_movimentacao']
+            ? movimentacaoConfere(op,
+                op.tipo == 'criar_movimentacao' ? null : antesDe('movimentacoes', op.alvoId),
+                depoisDe('movimentacoes', op.alvoId))
+            : (op.tipo in ['criar_parcelamento', 'editar_parcelamento', 'excluir_parcelamento']
+               ? (op.efeitosContas.size() == 0
+                  && depoisDe('parcelamentos', op.alvoId).operacaoId == opId
+                  && (op.tipo != 'editar_parcelamento' || op.efeitosFaturas.size() == 0))
+               : (op.tipo == 'cancelar_parcelamento'
+                  ? (op.efeitosContas.size() == 0
+                     && depoisDe('parcelamentos', op.alvoId).operacaoId == opId
+                     && !jaPassou(antesDe('faturas',
+                          depoisDe('parcelamentos', op.alvoId).cartaoId + '_' + op.faturaMes).fimCiclo))
+                  : (op.tipo in ['pagar_fatura', 'estornar_pagamento']
+                     ? (op.efeitosFaturas.size() == 0
+                        && depoisDe('pagamentosFatura', op.alvoId).operacaoId == opId)
+                     : (op.tipo == 'ajustar_saldo_inicial'
+                        ? (semEfeito(op) && depoisDe('contas', op.alvoId).operacaoId == opId)
+                        : (op.tipo == 'reprogramar_faturas' && semEfeito(op))))));
+        }
+
+        allow read: if podeLer(uid);
+        allow create: if dono(uid)
+          && request.resource.data.keys().hasOnly(['tipo', 'alvoId', 'faturaMes', 'efeitosContas',
+                                                   'efeitosFaturas', 'antes', 'criadoEm'])
+          && request.resource.data.alvoId is string
+          && request.resource.data.efeitosContas is map
+          && request.resource.data.efeitosFaturas is map
+          && request.resource.data.antes is map
+          && request.resource.data.criadoEm == request.time
+          && alvoGravado(request.resource.data);
+      }
+    }
+    // Todo caminho não citado acima é negado por padrão.
+  }
+}

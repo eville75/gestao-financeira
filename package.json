@@ -1,0 +1,39 @@
+{
+  "name": "gestao-financeira",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:emulador": "firebase emulators:exec --only auth,firestore --project demo-gestao \"node testes/app/semear.mjs && vite --mode emulador\"",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:regras": "firebase emulators:exec --only firestore --project demo-gestao \"node --test testes/regras/*.test.mjs\"",
+    "test:app": "vite build --mode emulador --outDir dist-emulador && firebase emulators:exec --only auth,firestore --project demo-gestao \"node testes/app/fluxo.mjs\"",
+    "publicar": "npm run build && firebase deploy --only firestore,hosting"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.1",
+    "firebase": "^13.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "firebase-tools": "^16.0.1",
+    "playwright": "1.63.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-build": "^7.4.1",
+    "workbox-window": "^7.4.1"
+  }
+}
