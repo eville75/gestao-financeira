@@ -25,7 +25,8 @@ export interface Usuario extends Carimbos { nome: string; email: string; tema?: 
 /** usuarios/{uid}/contas/{contaId} */
 export interface Conta extends Carimbos {
   id: string;
-  nome: string; tipo: 'banco' | 'dinheiro';
+  nome: string; /** 'cofrinho' fica fora do saldo do dia a dia */ tipo: 'banco' | 'dinheiro' | 'cofrinho';
+  /** Só em cofrinho: quanto foi tirado e ainda não voltou. */ aDevolverCentavos?: Centavos;
   saldoInicialCentavos: Centavos; saldoAtualCentavos: Centavos;
   ativa: boolean; emUso: boolean; operacaoId: string | null;
 }
@@ -70,10 +71,12 @@ interface SemCartao { cartaoId: null; faturaId: null; faturaMes: null }
 interface SemParcela { parcelamentoId: null; parcelaNumero: null; parcelasTotal: null }
 interface ComParcela { parcelamentoId: string; parcelaNumero: number; parcelasTotal: number }
 
+export type ModoCofrinho = 'guardar' | 'tirar' | 'devolver';
 export type Receita = MovimentacaoBase & SemCartao & SemParcela &
   { tipo: 'receita'; categoriaId: string; formaPagamento: null; contaId: string; contaDestinoId: null };
 export type Transferencia = MovimentacaoBase & SemCartao & SemParcela &
-  { tipo: 'transferencia'; categoriaId: null; formaPagamento: null; contaId: string; contaDestinoId: string };
+  { tipo: 'transferencia'; categoriaId: null; formaPagamento: null; contaId: string; contaDestinoId: string;
+    /** Movimento de cofrinho; ausente nas transferências comuns. */ cofrinho?: ModoCofrinho };
 export type DespesaEmConta = MovimentacaoBase & SemCartao & SemParcela &
   { tipo: 'despesa'; categoriaId: string; formaPagamento: 'dinheiro' | 'pix' | 'debito' | 'boleto'; contaId: string; contaDestinoId: null };
 export type DespesaNoCredito = MovimentacaoBase & (SemParcela | ComParcela) &
@@ -94,6 +97,7 @@ export type FormaEmConta = DespesaEmConta['formaPagamento'];
 export interface Operacao {
   tipo: TipoOperacao; alvoId: string; faturaMes: Mes | null;
   efeitosContas: Record<string, Centavos>; efeitosFaturas: Record<string, Centavos>;
+  /** Quanto muda o que falta devolver em cada cofrinho; ausente nas demais operações. */ efeitosDevolver?: Record<string, Centavos>;
   /** Estado anterior dos documentos alterados, por id. */
   antes: Record<string, unknown>; criadoEm: Timestamp;
 }

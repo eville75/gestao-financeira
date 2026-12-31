@@ -229,10 +229,15 @@ service cloud.firestore {
 
       match /contas/{contaId} {
         function contaValida(c) {
-          return c.keys().hasOnly(['nome', 'tipo', 'saldoInicialCentavos', 'saldoAtualCentavos',
+          return c.keys().hasOnly(['nome', 'tipo', 'saldoInicialCentavos', 'saldoAtualCentavos', 'aDevolverCentavos',
                                    'ativa', 'emUso', 'operacaoId', 'criadoEm', 'atualizadoEm'])
             && texto(c.nome, 60)
-            && c.tipo in ['banco', 'dinheiro']
+            && c.tipo in ['banco', 'dinheiro', 'cofrinho']
+            // Cofrinho: não fica negativo e sempre diz quanto falta devolver.
+            && (c.tipo == 'cofrinho'
+                ? (c.aDevolverCentavos is int && c.aDevolverCentavos >= 0
+                   && c.saldoInicialCentavos >= 0 && c.saldoAtualCentavos >= 0)
+                : !('aDevolverCentavos' in c))
             && c.saldoInicialCentavos is int
             && c.saldoAtualCentavos is int
             && c.ativa is bool
@@ -244,27 +249,31 @@ service cloud.firestore {
         function saldoCoerente(antes, depois) {
           let inicial = depois.saldoInicialCentavos - antes.saldoInicialCentavos;
           let atual = depois.saldoAtualCentavos - antes.saldoAtualCentavos;
+          let devolver = depois.get('aDevolverCentavos', 0) - antes.get('aDevolverCentavos', 0);
           return depois.operacaoId == antes.operacaoId
-            ? (inicial == 0 && atual == 0)
+            ? (inicial == 0 && atual == 0 && devolver == 0)
             : (operacaoNova(depois.operacaoId)
                && (depoisDe('operacoes', depois.operacaoId).tipo == 'ajustar_saldo_inicial'
                    ? (depoisDe('operacoes', depois.operacaoId).alvoId == contaId
                       && depoisDe('operacoes', depois.operacaoId).antes[contaId] == antes
-                      && inicial != 0 && atual == inicial)
+                      && inicial != 0 && atual == inicial && devolver == 0)
                    : (inicial == 0 && atual != 0
-                      && depoisDe('operacoes', depois.operacaoId).efeitosContas.get(contaId, 0) == atual)));
+                      && depoisDe('operacoes', depois.operacaoId).efeitosContas.get(contaId, 0) == atual
+                      && depoisDe('operacoes', depois.operacaoId).get('efeitosDevolver', {}).get(contaId, 0) == devolver)));
         }
 
         allow read: if podeLer(uid);
         allow create: if dono(uid)
           && contaValida(request.resource.data)
           && request.resource.data.saldoAtualCentavos == request.resource.data.saldoInicialCentavos
+          && request.resource.data.get('aDevolverCentavos', 0) == 0
           && request.resource.data.ativa == true
           && request.resource.data.emUso == false
           && request.resource.data.operacaoId == null
           && novoCarimbo(request.resource.data);
         allow update: if dono(uid)
           && contaValida(request.resource.data)
+          && (request.resource.data.tipo == 'cofrinho') == (resource.data.tipo == 'cofrinho')
           && carimboAtualizado(resource.data, request.resource.data)
           && (resource.data.emUso == false
               || (request.resource.data.emUso == true && request.resource.data.tipo == resource.data.tipo))
@@ -557,7 +566,14 @@ service cloud.firestore {
           return m.keys().hasOnly(['tipo', 'descricao', 'valorCentavos', 'data', 'competencia', 'status',
                                    'situacao', 'categoriaId', 'formaPagamento', 'contaId', 'contaDestinoId',
                                    'cartaoId', 'faturaId', 'faturaMes', 'parcelamentoId', 'parcelaNumero',
-                                   'parcelasTotal', 'operacaoId', 'criadoEm', 'atualizadoEm']);
+                                   'parcelasTotal', 'cofrinho', 'operacaoId', 'criadoEm', 'atualizadoEm']);
+        }
+
+        // Guardar, tirar e devolver são transferências entre uma conta comum e um cofrinho.
+        // Por isso nunca contam como receita nem como despesa.
+        function cofrinhoValido(m) {
+          return !('cofrinho' in m)
+            || (m.cofrinho in ['guardar', 'tirar', 'devolver'] && m.tipo == 'transferencia' && m.status == 'efetivada');
         }
 
         function valoresValidos(m) {
@@ -599,12 +615,13 @@ service cloud.firestore {
         function categoriaDisponivel(c, tipo) {
           return c.tipo == tipo && c.ativa == true && c.emUso == true;
         }
-        function contaServe(id, anterior, forma) {
+        function contaServe(id, anterior, forma, cofrinho) {
           return id == null
-            || contaDisponivel(depoisDe('contas', id), id == anterior, forma);
+            || contaDisponivel(depoisDe('contas', id), id == anterior, forma, cofrinho);
         }
-        function contaDisponivel(c, jaEstava, forma) {
+        function contaDisponivel(c, jaEstava, forma, cofrinho) {
           return (jaEstava || c.ativa == true)
+            && (c.tipo == 'cofrinho') == cofrinho
             && c.emUso == true
             && (forma == null || c.tipo == (forma == 'dinheiro' ? 'dinheiro' : 'banco'));
         }
@@ -692,8 +709,9 @@ service cloud.firestore {
             && m.situacao == 'ativa'
             && combinacaoValida(m)
             && categoriaServe(m, null)
-            && contaServe(m.contaId, null, m.formaPagamento)
-            && contaServe(m.contaDestinoId, null, null)
+            && cofrinhoValido(m)
+            && contaServe(m.contaId, null, m.formaPagamento, m.get('cofrinho', '') == 'tirar')
+            && contaServe(m.contaDestinoId, null, null, m.get('cofrinho', '') in ['guardar', 'devolver'])
             && cartaoServe(m, null)
             && !faturaPaga(m)
             && (m.parcelamentoId != null
@@ -712,9 +730,10 @@ service cloud.firestore {
             && !(depois.situacao == 'ativa' && faturaPaga(depois))
             && categoriaServe(depois, antes.categoriaId)
             && (op.tipo == 'editar_movimentacao'
-                ? (depois.situacao == 'ativa'
-                   && contaServe(depois.contaId, antes.contaId, depois.formaPagamento)
-                   && contaServe(depois.contaDestinoId, antes.contaDestinoId, null)
+                // Movimento de cofrinho não se edita: exclui e registra de novo.
+                ? (depois.situacao == 'ativa' && !('cofrinho' in antes)
+                   && contaServe(depois.contaId, antes.contaId, depois.formaPagamento, false)
+                   && contaServe(depois.contaDestinoId, antes.contaDestinoId, null, false)
                    && cartaoServe(depois, antes.cartaoId)
                    && cicloConfere(depois)
                    && op.alvoId == movId
@@ -801,7 +820,19 @@ service cloud.firestore {
         function movimentacaoConfere(op, antes, depois) {
           return depois.operacaoId == opId
             && efeitosConferem(antes, depois, op,
-                 vale(antes) ? antes : null, vale(depois) ? depois : null);
+                 vale(antes) ? antes : null, vale(depois) ? depois : null)
+            && devolverConfere(op, antes, depois);
+        }
+
+        // Tirar do cofrinho aumenta o que falta devolver; devolver diminui; excluir desfaz.
+        function devolverConfere(op, antes, depois) {
+          let modo = depois.get('cofrinho', '');
+          let id = modo == 'tirar' ? depois.contaId : depois.contaDestinoId;
+          let efeito = op.get('efeitosDevolver', {});
+          let sinal = (modo == 'tirar' ? 1 : -1) * (antes == null ? 1 : -1);
+          return modo in ['tirar', 'devolver']
+            ? (efeito.keys().hasOnly([id]) && efeito[id] == sinal * depois.valorCentavos)
+            : !('efeitosDevolver' in op);
         }
 
         // O alvo da operação precisa ter sido gravado nesta mesma transação.
@@ -830,7 +861,9 @@ service cloud.firestore {
         allow read: if podeLer(uid);
         allow create: if dono(uid)
           && request.resource.data.keys().hasOnly(['tipo', 'alvoId', 'faturaMes', 'efeitosContas',
-                                                   'efeitosFaturas', 'antes', 'criadoEm'])
+                                                   'efeitosFaturas', 'efeitosDevolver', 'antes', 'criadoEm'])
+          && (!('efeitosDevolver' in request.resource.data)
+              || request.resource.data.tipo in ['criar_movimentacao', 'excluir_movimentacao'])
           && request.resource.data.alvoId is string
           && request.resource.data.efeitosContas is map
           && request.resource.data.efeitosFaturas is map

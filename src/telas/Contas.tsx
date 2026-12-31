@@ -11,7 +11,7 @@ import { novoId } from '../servicos/caminhos';
 import { ativarConta, criarConta, editarConta, excluirConta } from '../servicos/contas';
 import { mensagemDeErro } from '../servicos/erros';
 
-export const NOME_TIPO_CONTA = { banco: 'Conta bancária', dinheiro: 'Dinheiro em espécie' };
+const NOME_TIPO_CONTA: Record<Conta['tipo'], string> = { cofrinho: 'Cofrinho', banco: 'Conta bancária', dinheiro: 'Dinheiro em espécie' };
 
 export function Contas() {
   const { contas, pronto, falha } = useDados();
@@ -32,7 +32,7 @@ export function EditarConta({ id }: { id: string }) {
 }
 
 function Formulario({ conta }: { conta?: Conta }) {
-  const { uid, contas } = useDados();
+  const { uid, contas, cofrinhos } = useDados();
   const { avisar, perguntar } = useAvisos();
   const [idNovo] = useState(novoId);
   const [nome, setNome] = useState(conta?.nome ?? '');
@@ -46,7 +46,7 @@ function Formulario({ conta }: { conta?: Conta }) {
     const limpo = nome.trim(), valor = lerValor(saldo);
     const e: typeof erros = {};
     if (!limpo) e.nome = 'Escreva um nome para a conta.';
-    else if (contas.some(c => c.id !== conta?.id && c.id !== idNovo && c.nome.toLowerCase() === limpo.toLowerCase())) e.nome = 'Você já tem uma conta com esse nome.';
+    else if ([...contas, ...cofrinhos].some(c => c.id !== conta?.id && c.id !== idNovo && c.nome.toLowerCase() === limpo.toLowerCase())) e.nome = 'Você já tem uma conta com esse nome.';
     if (!tipo) e.tipo = 'Escolha o tipo.';
     if (valor === null) e.saldo = 'Escreva só o valor, como 1.250,00.';
     setErros(e);

@@ -9,6 +9,7 @@ import { Redirecionar, useCaminho } from './estado/rotas';
 import { useSessao } from './estado/sessao';
 import { Ajustes, Cartoes, Pessoas, Privacidade } from './telas/Ajustes';
 import { Categorias, EditarCategoria } from './telas/Categorias';
+import { Cofrinho, Cofrinhos } from './telas/Cofrinho';
 import { Contas, EditarConta } from './telas/Contas';
 import { Entrar, Negado, PrimeiroAcesso } from './telas/Entrada';
 import { esquecerFiltro, Historico } from './telas/Historico';
@@ -18,7 +19,7 @@ import { Novo } from './telas/Novo';
 import { Ajuda, Atender } from './telas/Suporte';
 
 function Interna({ caminho, admin }: { caminho: string; admin: boolean }) {
-  const [, tela, id = ''] = caminho.split('/');
+  const [, tela, id = '', acao = ''] = caminho.split('/');
   switch (tela) {
     case '': return <Inicio />;
     case 'historico': return <Historico />;
@@ -29,6 +30,8 @@ function Interna({ caminho, admin }: { caminho: string; admin: boolean }) {
     case 'lancamento': return <Lancamento id={id} />;
     case 'contas': return <Contas />;
     case 'conta': return <EditarConta key={id} id={id} />;
+    case 'cofrinhos': return <Cofrinhos />;
+    case 'cofrinho': return <Cofrinho key={id + acao} id={id} acao={acao} />;
     case 'categorias': return <Categorias />;
     case 'categoria': return <EditarCategoria key={id} id={id} />;
     case 'privacidade': return <Privacidade />;

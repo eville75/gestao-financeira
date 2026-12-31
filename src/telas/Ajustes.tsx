@@ -24,6 +24,7 @@ export function Ajustes() {
     <div className="card quem"><span className="ava" aria-hidden="true">{perfil.nome[0]?.toUpperCase()}</span><div><b>{perfil.nome}</b><p className="sm mut quebra">{perfil.email}</p></div></div>
     <div className="rows">
       <ItemMenu para="/contas" icone="landmark" titulo="Contas" texto="Bancos e dinheiro em espécie" />
+      <ItemMenu para="/cofrinhos" icone="piggy-bank" titulo="Cofrinho" texto="Dinheiro guardado, fora do saldo" />
       <ItemMenu para="/categorias" icone="shapes" titulo="Categorias" texto="Para organizar os gastos" /></div>
     <h2 className="day">Aparência</h2>
     <Escolha nome="tema" rotulo="Aparência" estilo="seg" valor={tema} aoMudar={trocarTema} opcoes={[{ id: 'claro', nome: 'Claro' }, { id: 'escuro', nome: 'Escuro' }, { id: 'automatico', nome: 'Automático' }]} />

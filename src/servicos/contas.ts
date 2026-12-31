@@ -10,7 +10,7 @@ export const observarContas = (uid: string, cb: (c: Conta[]) => void, erro: (e: 
   onSnapshot(colecao(uid, 'contas'), q => cb(lista<Conta>(q).sort((a, b) => a.criadoEm.toMillis() - b.criadoEm.toMillis())), erro);
 
 export const criarConta = (uid: string, id: string, d: DadosConta) => comConexao(() =>
-  setDoc(refDe(uid, 'contas', id), { ...d, saldoAtualCentavos: d.saldoInicialCentavos, ativa: true, emUso: false, operacaoId: null, criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
+  setDoc(refDe(uid, 'contas', id), { ...d, ...(d.tipo === 'cofrinho' ? { aDevolverCentavos: 0 } : {}), saldoAtualCentavos: d.saldoInicialCentavos, ativa: true, emUso: false, operacaoId: null, criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
 
 /** Corrigir o saldo inicial leva o saldo atual junto e deixa uma operação no histórico (RF026). */
 export const editarConta = (uid: string, id: string, d: DadosConta) => comConexao(() => runTransaction(db, async t => {
@@ -21,6 +21,7 @@ export const editarConta = (uid: string, id: string, d: DadosConta) => comConexa
   const mudanca: Record<string, unknown> = { nome: d.nome, atualizadoEm: serverTimestamp() };
   if (!antes.emUso) mudanca.tipo = d.tipo;
   if (diferenca !== 0) {
+    if (antes.tipo === 'cofrinho' && antes.saldoAtualCentavos + diferenca < 0) throw new ErroConhecido('Com esse valor o cofrinho ficaria negativo.');
     const operacaoId = novoId();
     Object.assign(mudanca, { saldoInicialCentavos: d.saldoInicialCentavos, saldoAtualCentavos: antes.saldoAtualCentavos + diferenca, operacaoId });
     t.set(refDe(uid, 'operacoes', operacaoId), { tipo: 'ajustar_saldo_inicial', alvoId: id, faturaMes: null, efeitosContas: {}, efeitosFaturas: {}, antes: { [id]: antes }, criadoEm: serverTimestamp() });

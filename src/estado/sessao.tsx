@@ -1,7 +1,9 @@
 import type { User } from 'firebase/auth';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Autorizado, Usuario } from '../dominio/tipos';
-import { conferirRedirecionamento, observarAutorizacao, observarLogin, observarPerfil, type Leitura } from '../servicos/sessao';
+import { adiantarInicio } from '../servicos/adiantar';
+import { jaEntrou } from '../servicos/firebase';
+import { conferirRedirecionamento, observarAutorizacao, observarLogin, observarPerfil, voltandoDoGoogle, type Leitura } from '../servicos/sessao';
 import { mensagemDeErro } from '../servicos/erros';
 import { temaDoPerfil } from './tema';
 
@@ -41,10 +43,13 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
   }, [usuario, email]);
 
   const liberado = autorizacao?.ativo === true;
+  const barrado = autorizacao === null || autorizacao?.ativo === false;
+  useEffect(() => usuario ? adiantarInicio(usuario.uid) : undefined, [usuario]);
   useEffect(() => {
-    if (!usuario || !liberado) return;
+    // Não espera a permissão: se ela faltar, o próprio banco recusa.
+    if (!usuario || barrado) return;
     return observarPerfil(usuario.uid, p => { temaDoPerfil(p?.tema); setPerfil(p); }, () => setPerfil(undefined));
-  }, [usuario, liberado]);
+  }, [usuario, barrado]);
 
   const esperando = usuario === undefined || (usuario !== null && (autorizacao === undefined || (liberado && perfil === undefined)));
   useEffect(() => {
@@ -55,7 +60,9 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
   }, [esperando]);
 
   let sessao: Sessao;
-  if (esperando) sessao = { fase: demorou ? 'semConexao' : 'carregando' };
+  // Aparelho novo: a tela de entrada não precisa esperar o Firebase terminar de carregar.
+  if (usuario === undefined && !jaEntrou && !voltandoDoGoogle()) sessao = { fase: 'fora', erro };
+  else if (esperando) sessao = { fase: demorou ? 'semConexao' : 'carregando' };
   else if (!usuario) sessao = { fase: 'fora', erro };
   else if (!autorizacao || !liberado) sessao = { fase: 'negado', email };
   else if (!perfil) sessao = { fase: 'primeiroAcesso', usuario };

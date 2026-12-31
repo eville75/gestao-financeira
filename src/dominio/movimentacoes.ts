@@ -1,5 +1,5 @@
 import { dataExiste, mesDe } from './datas';
-import type { Categoria, Centavos, Conta, DataCivil, FormaEmConta, Movimentacao, TipoMovimentacao } from './tipos';
+import type { Categoria, Centavos, Conta, DataCivil, FormaEmConta, ModoCofrinho, Movimentacao, TipoMovimentacao } from './tipos';
 
 export const NOME_TIPO: Record<TipoMovimentacao, string> = { despesa: 'Despesa', receita: 'Receita', transferencia: 'Transferência' };
 export const NOME_FORMA = { pix: 'Pix', debito: 'Débito', dinheiro: 'Dinheiro', boleto: 'Boleto', credito: 'Crédito' } as const;
@@ -9,7 +9,7 @@ export const FORMAS_EM_CONTA: FormaEmConta[] = ['pix', 'debito', 'dinheiro', 'bo
 export interface DadosLancamento {
   tipo: TipoMovimentacao; descricao: string; valorCentavos: Centavos; data: DataCivil;
   status: 'prevista' | 'efetivada'; categoriaId: string | null; formaPagamento: FormaEmConta | null;
-  contaId: string; contaDestinoId: string | null;
+  contaId: string; contaDestinoId: string | null; cofrinho?: ModoCofrinho;
 }
 
 /** Campos do documento sem operação e carimbos, que são postos na gravação. */
@@ -29,6 +29,7 @@ export function camposDaMovimentacao(d: DadosLancamento) {
     contaDestinoId: transferencia ? d.contaDestinoId : null,
     cartaoId: null, faturaId: null, faturaMes: null,
     parcelamentoId: null, parcelaNumero: null, parcelasTotal: null,
+    ...(d.cofrinho ? { cofrinho: d.cofrinho } : {}),
   };
 }
 
