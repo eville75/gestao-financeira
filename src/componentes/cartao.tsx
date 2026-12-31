@@ -13,5 +13,5 @@ export const MiniCartao = ({ cor }: { cor: string }) => <span className="mini" s
 
 const SITUACAO: Record<StatusFatura, readonly [string, string]> = { futura: ['Futura', ''], aberta: ['Aberta', ''], fechada: ['Fechada', 'warn'], vencida: ['Vencida', 'late'], paga: ['Paga', 'ok'] };
 /** Fatura sem valor não tem o que pagar, então não assusta com "vencida". */
-export const TagFatura = ({ status, vazia }: { status: StatusFatura; vazia: boolean }) => vazia && status !== 'aberta' ? <span className="tag">Sem compras</span>
+export const TagFatura = ({ status, vazia, credora }: { status: StatusFatura; vazia: boolean; /** Com crédito a favor da pessoa. */ credora?: boolean }) => credora ? <span className="tag ok">Com crédito</span> : vazia && status !== 'aberta' ? <span className="tag">Sem compras</span>
   : <span className={`tag ${SITUACAO[status][1]}`}>{SITUACAO[status][0]}</span>;

@@ -1,5 +1,5 @@
 import { dataExiste, hoje, mesDe } from './datas';
-import { idDaFatura, type Ciclo } from './faturas';
+import { ehCredito, idDaFatura, type Ciclo } from './faturas';
 import type { Categoria, Centavos, Conta, DataCivil, FormaEmConta, ModoCofrinho, Movimentacao, TipoMovimentacao } from './tipos';
 
 export const NOME_TIPO: Record<TipoMovimentacao, string> = { despesa: 'Despesa', receita: 'Receita', transferencia: 'Transferência' };
@@ -57,13 +57,13 @@ export function efeitosNasContas(antes: ParaEfeito | null, depois: ParaEfeito | 
 export const contaServeParaForma = (conta: Pick<Conta, 'tipo'>, forma: Forma | null) =>
   forma === null || (conta.tipo === 'dinheiro') === (forma === 'dinheiro');
 
-/** Receitas, despesas e resultado do mês, só com o que foi efetivado (RF054 a RF056). */
+/** Receitas, despesas e resultado do mês, só com o que foi efetivado (RF054 a RF056). Devolução diminui as despesas. */
 export function resumir(movs: Pick<Movimentacao, 'tipo' | 'status' | 'situacao' | 'valorCentavos'>[]) {
   let entrou = 0, saiu = 0;
   for (const m of movs) {
     if (m.situacao !== 'ativa' || m.status !== 'efetivada') continue;
     if (m.tipo === 'receita') entrou += m.valorCentavos;
-    if (m.tipo === 'despesa') saiu += m.valorCentavos;
+    if (m.tipo === 'despesa') saiu += ehCredito(m) ? -m.valorCentavos : m.valorCentavos;
   }
   return { entrou, saiu, resultado: entrou - saiu };
 }

@@ -48,12 +48,12 @@ export const criarParcelamento = (uid: string, id: string, operacaoId: string, d
 }));
 
 /** Lê a compra e as parcelas ativas. O id de cada parcela é conhecido, então não é preciso consultar. */
-async function lerCompra(t: Transaction, uid: string, id: string, operacaoId: string) {
+async function lerCompra(t: Transaction, uid: string, id: string, operacaoId: string, aceitaCancelada = false) {
   const d = await t.get(refDe(uid, 'parcelamentos', id));
   if (!d.exists()) throw new ErroConhecido('Esta compra não existe mais.');
   const compra = comId<Parcelamento>(d);
   if (compra.operacaoId === operacaoId) return null;
-  if (compra.situacao !== 'ativo') throw new ErroConhecido('Esta compra já foi cancelada ou excluída.');
+  if (compra.situacao !== 'ativo' && !(aceitaCancelada && compra.situacao === 'cancelado')) throw new ErroConhecido('Esta compra já foi cancelada ou excluída.');
   const numeros = Array.from({ length: compra.parcelasTotal - compra.parcelaInicial + 1 }, (_, i) => compra.parcelaInicial + i);
   const [cartao, ...docs] = await Promise.all([lerCartao(t, uid, compra.cartaoId), ...numeros.map(n => t.get(refDe(uid, 'movimentacoes', `${id}_${n}`)))]);
   const parcelas = docs.map(m => comId<Movimentacao>(m)).filter(m => m.situacao === 'ativa');
@@ -61,15 +61,16 @@ async function lerCompra(t: Transaction, uid: string, id: string, operacaoId: st
 }
 
 /** Retira parcelas das faturas e marca a compra. */
-async function retirar(t: Transaction, uid: string, operacaoId: string, compra: Parcelamento, parcelas: Movimentacao[], cancelar: boolean) {
+async function retirar(t: Transaction, uid: string, operacaoId: string, compra: Parcelamento, parcelas: Movimentacao[], tipo: 'excluir_parcelamento' | 'cancelar_parcelamento' | 'devolver_parcelamento') {
+  const cancelar = tipo !== 'excluir_parcelamento';
   const efeitos = Object.fromEntries(parcelas.map(m => [m.faturaId!, -m.valorCentavos]));
   const gravarFaturas = await prepararFaturas(t, uid, efeitos, operacaoId);
   const carimbo = { operacaoId, atualizadoEm: serverTimestamp() };
   gravarFaturas();
   for (const m of parcelas) t.update(refDe(uid, 'movimentacoes', m.id), { situacao: cancelar ? 'cancelada' : 'excluida', ...carimbo });
   t.update(refDe(uid, 'parcelamentos', compra.id), { situacao: cancelar ? 'cancelado' : 'excluido', ...carimbo });
-  registrar(t, uid, operacaoId, cancelar ? 'cancelar_parcelamento' : 'excluir_parcelamento', compra.id, efeitos,
-    Object.fromEntries([compra, ...parcelas].map(x => [x.id, semId(x)])), cancelar ? parcelas[0].faturaMes : null);
+  registrar(t, uid, operacaoId, tipo, compra.id, efeitos,
+    Object.fromEntries([compra, ...parcelas].map(x => [x.id, semId(x)])), tipo === 'cancelar_parcelamento' ? parcelas[0].faturaMes : null);
 }
 
 /** Exclusão lógica da compra inteira. Só quando nenhuma parcela está em fatura paga (RF036). */
@@ -77,7 +78,7 @@ export const excluirParcelamento = (uid: string, id: string, operacaoId: string)
   const c = await lerCompra(t, uid, id, operacaoId);
   if (!c) return;
   if (c.parcelas.some(c.paga)) throw new ErroConhecido('Uma das parcelas está em fatura paga. Desfaça antes o pagamento dela.');
-  await retirar(t, uid, operacaoId, c.compra, c.parcelas, false);
+  await retirar(t, uid, operacaoId, c.compra, c.parcelas, 'excluir_parcelamento');
 }));
 
 /** RF047: cancela só as parcelas de faturas abertas ou futuras. */
@@ -86,7 +87,14 @@ export const cancelarParcelamento = (uid: string, id: string, operacaoId: string
   if (!c) return;
   const abertas = c.parcelas.filter(m => ['aberta', 'futura'].includes(statusDaFatura({ ...cicloDoMes(c.cartao, m.faturaMes!), pagamentoId: null }, hoje)));
   if (!abertas.length) throw new ErroConhecido('Não há parcelas que possam ser canceladas.');
-  await retirar(t, uid, operacaoId, c.compra, abertas, true);
+  await retirar(t, uid, operacaoId, c.compra, abertas, 'cancelar_parcelamento');
+}));
+
+/** Compra devolvida: cancela todas as parcelas de faturas ainda não pagas, inclusive as que já fecharam. */
+export const devolverParcelamento = (uid: string, id: string, operacaoId: string) => comConexao(() => runTransaction(db, async t => {
+  const c = await lerCompra(t, uid, id, operacaoId, true);
+  const naoPagas = c?.parcelas.filter(m => !c.paga(m)) ?? [];
+  if (c && naoPagas.length) await retirar(t, uid, operacaoId, c.compra, naoPagas, 'devolver_parcelamento');
 }));
 
 /** Muda nome e categoria da compra. Parcelas de faturas pagas ficam como estavam (RF036). */

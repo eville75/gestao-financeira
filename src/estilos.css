@@ -11,7 +11,7 @@ body{margin:0;background:var(--out);color:var(--ink);font:17px/1.4 "Figtree Vari
 h1,h2,h3,p{margin:0}h1{outline:0;font-size:27px;font-weight:800;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
 h1:focus-visible{outline:0}h2{font-size:20px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
 .sec{margin-top:30px}.sec>h2,.sechead{margin-bottom:12px}.sechead{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.mut{color:var(--mut)}.sm{font-size:15px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}.in{color:var(--gre)}.out{color:var(--cor)}
+.mut{color:var(--mut)}.sm{font-size:15px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}.riscado{text-decoration:line-through;color:var(--mut)}.in{color:var(--gre)}.out{color:var(--cor)}
 svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 button,a.b,select,input,textarea{font:inherit;color:inherit}
 button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit}

@@ -14,7 +14,8 @@ import { useDados, useEscuta } from '../estado/dados';
 import { ir, Redirecionar, voltar } from '../estado/rotas';
 import { novoId } from '../servicos/caminhos';
 import { mensagemDeErro } from '../servicos/erros';
-import { cancelarParcelamento, corrigirParcela, editarParcelamento, excluirParcelamento, observarParcelamento, observarParcelamentos, observarParcelas, observarTodasAsParcelas } from '../servicos/parcelamentos';
+import { cancelarParcelamento, corrigirParcela, devolverParcelamento, editarParcelamento, excluirParcelamento, observarParcelamento, observarParcelamentos, observarParcelas, observarTodasAsParcelas } from '../servicos/parcelamentos';
+import { Creditos, Devolver, useCreditos } from './Devolucao';
 
 /** Situação da fatura em que a parcela está. As datas saem do cartão, sem ler cada fatura. */
 export const faturaDaParcela = (cartao: Cartao, m: Pick<Movimentacao, 'faturaMes'>, hoje: string) => {
@@ -41,18 +42,28 @@ export function Parcelas() {
   </Tela>;
 }
 
+/** Quanto da compra já foi pago: o total menos as parcelas não pagas e as canceladas. Inclui as pagas antes de registrar aqui. */
+const valorPago = (p: Parcelamento, parcelas: Movimentacao[], cartao: Cartao) =>
+  p.valorTotalCentavos - parcelas.reduce((s, m) => s + (m.situacao === 'ativa' && cartao.faturasPagas.includes(m.faturaMes!) ? 0 : m.valorCentavos), 0);
+
 export function Compra({ id, acao }: { id: string; acao: string }) {
   const { uid, cartoes, pronto, falha } = useDados();
   const compra = useEscuta<Parcelamento | null>(`compra|${id}`, (cb, erro) => observarParcelamento(uid, id, cb, erro));
   const parcelas = useEscuta<Movimentacao[]>(`parcelas|${id}`, (cb, erro) => observarParcelas(uid, id, cb, erro));
   const erro = falha ?? compra.falha ?? parcelas.falha, cartao = cartoes.find(c => c.id === compra.valor?.cartaoId);
+  const creditos = useCreditos(id);
   if (erro || !pronto || compra.valor === undefined || !parcelas.valor) return <Tela titulo="Compra parcelada" reserva="/parcelas">{erro ? <Falhou tipo={erro} /> : <Carregando />}</Tela>;
   if (!compra.valor || compra.valor.situacao === 'excluido' || !cartao) return <Tela titulo="Compra parcelada" reserva="/parcelas"><Vazio icone="search" titulo="Esta compra não existe mais" /></Tela>;
   if (acao === 'editar') return compra.valor.situacao === 'ativo' ? <Editar p={compra.valor} temPaga={parcelas.valor.some(m => cartao.faturasPagas.includes(m.faturaMes!))} /> : <Redirecionar para={`/compra/${id}`} />;
-  return <Detalhe p={compra.valor} parcelas={parcelas.valor} cartao={cartao} />;
+  const pago = valorPago(compra.valor, parcelas.valor, cartao) - creditos.total;
+  if (acao === 'devolver') {
+    const { faltam, valorQueFalta } = progresso(compra.valor, parcelas.valor, cartao);
+    return creditos.lista ? <Devolver compra={{ id, parcelada: true, descricao: compra.valor.descricao, categoriaId: compra.valor.categoriaId }} cartao={cartao} pago={pago} faltam={{ quantas: faltam, valor: valorQueFalta }} reserva={`/compra/${id}`} /> : <Tela titulo="Devolver compra" reserva={`/compra/${id}`}><Carregando /></Tela>;
+  }
+  return <Detalhe p={compra.valor} parcelas={parcelas.valor} cartao={cartao} creditos={creditos.lista ?? []} pago={pago} />;
 }
 
-function Detalhe({ p, parcelas, cartao }: { p: Parcelamento; parcelas: Movimentacao[]; cartao: Cartao }) {
+function Detalhe({ p, parcelas, cartao, creditos, pago }: { p: Parcelamento; parcelas: Movimentacao[]; cartao: Cartao; creditos: Movimentacao[]; /** Já pago e ainda não devolvido. */ pago: number }) {
   const { uid, categorias, hoje } = useDados();
   const { avisar, perguntar } = useAvisos();
   const linhas = parcelas.map(m => ({ m, f: faturaDaParcela(cartao, m, hoje) }));
@@ -62,6 +73,12 @@ function Detalhe({ p, parcelas, cartao }: { p: Parcelamento; parcelas: Movimenta
     const operacaoId = novoId(), n = abertas.length, valor = reais(abertas.reduce((s, l) => s + l.m.valorCentavos, 0));
     perguntar({ titulo: 'Cancelar o que falta?', texto: <p>{n === 1 ? `1 parcela será cancelada, de ${valor}.` : `${n} parcelas serão canceladas, no total de ${valor}.`} As já pagas e as de faturas fechadas continuam. Não dá para desfazer.</p>, sim: 'Cancelar parcelas', nao: 'Não cancelar', perigo: true,
       acao: async () => { await cancelarParcelamento(uid, p.id, operacaoId, hoje); avisar('Parcelas canceladas.'); } });
+  };
+  const devolver = () => {
+    if (pago > 0) return ir(`/compra/${p.id}/devolver`);
+    const operacaoId = novoId();
+    perguntar({ titulo: 'Devolveu esta compra?', texto: <p>Nenhuma parcela {faltam === ativas.length && !creditos.length ? 'foi paga' : 'paga falta devolver'}, então {faltam === 1 ? 'a que falta é cancelada' : `as ${faltam} que faltam são canceladas`} e {reais(valorQueFalta)} saem das faturas. Não dá para desfazer.</p>, sim: 'Cancelar a compra', nao: 'Voltar', perigo: true,
+      acao: async () => { await devolverParcelamento(uid, p.id, operacaoId); avisar('Compra cancelada. As parcelas saíram das faturas.'); } });
   };
   const excluir = () => {
     const operacaoId = novoId();
@@ -74,10 +91,12 @@ function Detalhe({ p, parcelas, cartao }: { p: Parcelamento; parcelas: Movimenta
     {p.parcelaInicial > 1 && <Info icone="check"><p>{p.parcelaInicial === 2 ? 'A primeira parcela foi paga' : `As ${p.parcelaInicial - 1} primeiras parcelas foram pagas`} antes de você registrar aqui.</p></Info>}
     <section className="sec"><h2>Parcelas</h2><div className="rows">{linhas.map(({ m, f }) => <button type="button" className="row" key={m.id} disabled={m.situacao !== 'ativa'} onClick={() => ir(`/lancamento/${m.id}`)}><span className="dot"><b>{m.parcelaNumero}</b></span>
       <span><b>Parcela {m.parcelaNumero} de {m.parcelasTotal}</b><small>Vence em {dataBR(f.dataVencimento)}</small>{m.situacao === 'ativa' ? <TagFatura status={f.status} vazia={false} /> : <span className="tag late">Cancelada</span>}</span><span className="num"><Valor centavos={m.valorCentavos} /></span></button>)}</div></section>
+    {creditos.length > 0 && <Creditos lista={creditos} />}
     {temPaga && p.situacao === 'ativo' && <Info icone="lock"><p>Há parcela em fatura paga. Para excluir a compra inteira, desfaça antes o pagamento da fatura.</p></Info>}
-    {p.situacao === 'ativo' && <div className="stack depois"><Botao estilo="sec2" icone="pencil" onClick={() => ir(`/compra/${p.id}/editar`)}>Mudar nome ou categoria</Botao>
-      {abertas.length > 0 && <Botao estilo="red" onClick={cancelar}>Cancelar parcelas que faltam</Botao>}
-      {!temPaga && <Botao estilo="red" icone="trash-2" onClick={excluir}>Excluir compra</Botao>}</div>}
+    <div className="stack depois">{p.situacao === 'ativo' && <Botao estilo="sec2" icone="pencil" onClick={() => ir(`/compra/${p.id}/editar`)}>Mudar nome ou categoria</Botao>}
+      {(pago > 0 || faltam > 0) && <Botao estilo="sec2" icone="undo-2" onClick={devolver}>{creditos.length ? 'Devolver mais uma parte' : 'Devolvi esta compra'}</Botao>}
+      {p.situacao === 'ativo' && abertas.length > 0 && <Botao estilo="red" onClick={cancelar}>Cancelar parcelas que faltam</Botao>}
+      {p.situacao === 'ativo' && !temPaga && !creditos.length && <Botao estilo="red" icone="trash-2" onClick={excluir}>Excluir compra</Botao>}</div>
   </Tela>;
 }
 

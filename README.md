@@ -12,11 +12,12 @@ Sistema de controle financeiro pessoal, feito para o celular. Até cinco pessoas
 - Cartões de crédito com fechamento, vencimento e a regra da compra no dia do fechamento.
 - Faturas com situação (aberta, fechada, vencida, paga), pagamento e desfazer pagamento. Fatura paga trava as compras dela.
 - Compras à vista e parceladas no crédito, inclusive atrasadas e em andamento, com correção e cancelamento de parcelas.
+- Devolução de compras: em fatura não paga, a compra é cancelada; em fatura paga, o valor vira crédito na fatura aberta. Crédito que sobra passa para a fatura seguinte.
 - Histórico com pesquisa e filtros, edição, exclusão e desfazer.
 - Ajuda técnica por código: a pessoa libera a leitura dos próprios dados por até 30 minutos.
 - Instalação na tela inicial do Android e do iPhone.
 
-Painel completo, exportação e backup entram na Etapa 5. Devoluções e estornos de compras ainda dependem de definição.
+Painel completo, exportação e backup entram na Etapa 5.
 
 ## Publicar
 

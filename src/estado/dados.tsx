@@ -84,7 +84,7 @@ export function useEscuta<T>(consulta: string, ouvir: Ouvir<T>): { valor: T | un
 
 export function useMovimentacoes(c: Consulta) {
   const { uid } = useDados();
-  const { valor, falha } = useEscuta<Movimentacao[]>(['movs', c.mes, c.ateData, c.limite, c.saiuDe, c.foiPara, c.faturaId, c.semParcelas].join('|'), (cb, erro) => observarMovimentacoes(uid, c, cb, erro));
+  const { valor, falha } = useEscuta<Movimentacao[]>(['movs', c.mes, c.ateData, c.limite, c.saiuDe, c.foiPara, c.faturaId, c.semParcelas, c.comDevolvidas].join('|'), (cb, erro) => observarMovimentacoes(uid, c, cb, erro));
   return { lista: valor, falha };
 }
 /** Num mês, cada parcela é um lançamento. Sem mês, cada compra parcelada vira uma linha só. */

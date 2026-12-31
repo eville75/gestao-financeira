@@ -1,5 +1,6 @@
 import { dataBR } from '../dominio/datas';
 import { reais } from '../dominio/dinheiro';
+import { ehCredito } from '../dominio/faturas';
 import { NOME_FORMA } from '../dominio/movimentacoes';
 import type { CompraParcelada, Linha } from '../dominio/parcelas';
 import type { Conta, Movimentacao } from '../dominio/tipos';
@@ -15,7 +16,7 @@ const DAS_CATEGORIAS: Record<string, NomeIcone> = {
 export const iconeCategoria = (id: string | null): NomeIcone => DAS_CATEGORIAS[id ?? ''] ?? 'tag';
 export const iconeConta = (c: Pick<Conta, 'tipo' | 'nome'>): NomeIcone => c.tipo === 'cofrinho' ? 'piggy-bank' : c.tipo === 'dinheiro' ? 'wallet' : /poup/i.test(c.nome) ? 'piggy-bank' : 'landmark';
 
-export const IconeMov = ({ m }: { m: Movimentacao }) => m.tipo === 'transferencia'
+export const IconeMov = ({ m }: { m: Movimentacao }) => ehCredito(m) ? <Ponto icone="undo-2" cor="in" /> : m.tipo === 'transferencia'
   ? <Ponto icone={m.cofrinho ? 'piggy-bank' : 'arrow-left-right'} /> : <Ponto icone={iconeCategoria(m.categoriaId)} cor={m.tipo === 'receita' ? 'in' : ''} />;
 
 /** Valor que respeita o botão de esconder. */
@@ -49,12 +50,14 @@ export const LinhaGeral = ({ l }: { l: Linha }) => 'parcelamento' in l ? <LinhaC
 
 export function LinhaMov({ m, comData }: { m: Movimentacao; /** Na fatura, a data importa mais que o cartão. */ comData?: boolean }) {
   const nome = useNomeConta(), cartao = useNomeCartao();
-  const detalhe = m.tipo === 'transferencia' ? `${nome(m.contaId)} para ${nome(m.contaDestinoId)}`
+  const credito = ehCredito(m), devolvida = m.situacao === 'cancelada';
+  const detalhe = credito ? `${m.tipo === 'despesa' ? 'Devolução' : 'Crédito que sobrou'}, ${comData ? dataBR(m.data) : cartao(m.cartaoId)}`
+    : m.tipo === 'transferencia' ? `${nome(m.contaId)} para ${nome(m.contaDestinoId)}`
     : m.tipo === 'receita' ? `Entrou em ${nome(m.contaId)}` 
     : m.cartaoId ? `${comData ? dataBR(m.data) : cartao(m.cartaoId)}${m.parcelaNumero ? `, parcela ${m.parcelaNumero} de ${m.parcelasTotal}` : ''}` : m.formaPagamento && NOME_FORMA[m.formaPagamento];
   return <button type="button" className="row" onClick={() => ir(`/lancamento/${m.id}`)}>
     <IconeMov m={m} />
-    <span><b>{m.descricao}</b><small>{detalhe}</small>{m.status === 'prevista' && <span className="tag warn">Prevista</span>}</span>
-    <span className={`num ${m.tipo === 'receita' ? 'in' : ''}`}>{m.tipo === 'receita' ? '+ ' : m.tipo === 'despesa' ? '− ' : ''}<Valor centavos={m.valorCentavos} /></span>
+    <span><b>{m.descricao}</b><small>{detalhe}</small>{m.status === 'prevista' && <span className="tag warn">Prevista</span>}{devolvida && <span className="tag">Devolvida</span>}</span>
+    <span className={`num ${m.tipo === 'receita' || credito ? 'in' : devolvida ? 'riscado' : ''}`}>{m.tipo === 'receita' || credito ? '+ ' : devolvida ? '' : m.tipo === 'despesa' ? '− ' : ''}<Valor centavos={m.valorCentavos} /></span>
   </button>;
 }

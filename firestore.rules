@@ -416,7 +416,8 @@ service cloud.firestore {
             && f.fimCiclo <= f.dataFechamento
             && f.dataVencimento >= f.dataFechamento
             && f.competencia == f.dataVencimento[0:7]
-            && f.totalCentavos is int && f.totalCentavos >= 0
+            // Fica negativo quando o crédito de uma devolução passa do que há na fatura.
+            && f.totalCentavos is int
             && operacaoNova(f.operacaoId);
         }
 
@@ -548,9 +549,9 @@ service cloud.firestore {
 
         function parcelamentoAlterado(antes, depois, op) {
           return (antes.situacao == 'ativo'
-                  || (antes.situacao == 'cancelado' && op.tipo == 'editar_movimentacao'))
+                  || (antes.situacao == 'cancelado' && op.tipo in ['editar_movimentacao', 'devolver_parcelamento']))
             && op.antes[parcelamentoId] == antes
-            && depois.situacao == (op.tipo == 'cancelar_parcelamento' ? 'cancelado'
+            && depois.situacao == (op.tipo in ['cancelar_parcelamento', 'devolver_parcelamento'] ? 'cancelado'
                                    : (op.tipo == 'excluir_parcelamento' ? 'excluido' : antes.situacao))
             && (op.tipo == 'editar_movimentacao'
                 ? (depois.diff(antes).affectedKeys().hasOnly(['valorTotalCentavos', 'operacaoId', 'atualizadoEm'])
@@ -583,7 +584,51 @@ service cloud.firestore {
           return m.keys().hasOnly(['tipo', 'descricao', 'valorCentavos', 'data', 'competencia', 'status',
                                    'situacao', 'categoriaId', 'formaPagamento', 'contaId', 'contaDestinoId',
                                    'cartaoId', 'faturaId', 'faturaMes', 'parcelamentoId', 'parcelaNumero',
-                                   'parcelasTotal', 'cofrinho', 'operacaoId', 'criadoEm', 'atualizadoEm']);
+                                   'parcelasTotal', 'cofrinho', 'compraId', 'compraParcelada', 'sobraDe',
+                                   'operacaoId', 'criadoEm', 'atualizadoEm']);
+        }
+
+        // -- créditos na fatura --
+        // Devolução de compra já paga: despesa no crédito com `compraId`, que diminui a fatura aberta.
+        // Sobra: transferência com `sobraDe`, que leva o crédito de uma fatura encerrada para a aberta.
+
+        function ehCredito(m) {
+          return 'compraId' in m || 'sobraDe' in m;
+        }
+
+        function creditoNovo(m, op) {
+          return operacaoNova(m.operacaoId)
+            && op.tipo == 'criar_movimentacao' && op.alvoId == movId
+            && m.situacao == 'ativa' && m.status == 'efetivada'
+            && !('cofrinho' in m)
+            && m.contaId == null && m.contaDestinoId == null
+            && m.parcelamentoId == null && m.parcelaNumero == null && m.parcelasTotal == null
+            && m.cartaoId is string && mesValido(m.faturaMes)
+            && m.faturaId == m.cartaoId + '_' + m.faturaMes
+            && !faturaPaga(m)
+            && cicloConfere(m)
+            && ('sobraDe' in m
+                ? (!('compraId' in m) && !('compraParcelada' in m) && mesValido(m.sobraDe) && m.sobraDe < m.faturaMes
+                   && m.tipo == 'transferencia' && m.formaPagamento == null && m.categoriaId == null
+                   && haSobra(m, antesDe('faturas', m.cartaoId + '_' + m.sobraDe)))
+                : (m.tipo == 'despesa' && m.formaPagamento == 'credito' && m.compraParcelada is bool
+                   && (m.compraParcelada
+                       ? parceladaDevolvida(m, antesDe('parcelamentos', m.compraId))
+                       : compraDevolvida(m, antesDe('movimentacoes', m.compraId)))));
+        }
+        function haSobra(m, fatura) {
+          return jaPassou(fatura.fimCiclo) && fatura.totalCentavos + m.valorCentavos <= 0;
+        }
+        function parceladaDevolvida(m, compra) {
+          return compra.cartaoId == m.cartaoId && compra.categoriaId == m.categoriaId
+            && compra.situacao != 'excluido' && m.valorCentavos <= compra.valorTotalCentavos;
+        }
+        // Compra de fatura não paga não gera crédito: ela é cancelada.
+        function compraDevolvida(m, compra) {
+          return compra.cartaoId == m.cartaoId && compra.categoriaId == m.categoriaId
+            && compra.tipo == 'despesa' && !ehCredito(compra) && compra.parcelamentoId == null
+            && compra.situacao == 'ativa' && m.valorCentavos <= compra.valorCentavos
+            && faturaPaga(compra);
         }
 
         // Guardar, tirar e devolver são transferências entre uma conta comum e um cofrinho.
@@ -705,9 +750,9 @@ service cloud.firestore {
                      : (op.efeitosFaturas[depois.faturaId] == 0 - antes.valorCentavos
                         && (op.tipo == 'excluir_parcelamento'
                             ? depois.situacao == 'excluida'
-                            : (op.tipo == 'cancelar_parcelamento'
-                               && depois.situacao == 'cancelada'
-                               && depois.faturaMes >= op.faturaMes))))));
+                            : (depois.situacao == 'cancelada'
+                               && (op.tipo == 'devolver_parcelamento'
+                                   || (op.tipo == 'cancelar_parcelamento' && depois.faturaMes >= op.faturaMes))))))));
         }
 
         // Corrigir uma parcela corrige também o total da compra.
@@ -742,22 +787,24 @@ service cloud.firestore {
             && op.antes[movId] == antes
             && depois.tipo == antes.tipo
             && depois.parcelamentoId == antes.parcelamentoId
-            && combinacaoValida(depois)
+            && ('sobraDe' in antes || combinacaoValida(depois))
             && !(vale(antes) && faturaPaga(antes))
             && !(depois.situacao == 'ativa' && faturaPaga(depois))
             && categoriaServe(depois, antes.categoriaId)
             && (op.tipo == 'editar_movimentacao'
-                // Movimento de cofrinho não se edita: exclui e registra de novo.
-                ? (depois.situacao == 'ativa' && !('cofrinho' in antes)
+                // Movimento de cofrinho e crédito na fatura não se editam: exclui e registra de novo.
+                ? (depois.situacao == 'ativa' && !('cofrinho' in antes) && !ehCredito(antes)
                    && contaServe(depois.contaId, antes.contaId, depois.formaPagamento, false)
                    && contaServe(depois.contaDestinoId, antes.contaDestinoId, null, false)
                    && cartaoServe(depois, antes.cartaoId)
                    && cicloConfere(depois)
                    && op.alvoId == movId
                    && (antes.parcelamentoId == null || parcelaCorrigida(antes, depois)))
-                : (op.tipo == 'excluir_movimentacao'
+                : (op.tipo in ['excluir_movimentacao', 'devolver_compra']
                    ? (antes.parcelamentoId == null
-                      && depois.situacao == 'excluida'
+                      && (op.tipo == 'excluir_movimentacao'
+                          ? depois.situacao == 'excluida'
+                          : (depois.situacao == 'cancelada' && antes.cartaoId != null && !ehCredito(antes)))
                       && depois.diff(antes).affectedKeys().hasOnly(['situacao', 'operacaoId', 'atualizadoEm'])
                       && op.alvoId == movId)
                    : (antes.parcelamentoId != null && parcelaEmLote(antes, depois, op))));
@@ -769,7 +816,9 @@ service cloud.firestore {
           && dataValida(request.resource.data.data)
           && valoresValidos(request.resource.data)
           && novoCarimbo(request.resource.data)
-          && criacao(request.resource.data, depoisDe('operacoes', request.resource.data.operacaoId));
+          && (ehCredito(request.resource.data)
+              ? creditoNovo(request.resource.data, depoisDe('operacoes', request.resource.data.operacaoId))
+              : criacao(request.resource.data, depoisDe('operacoes', request.resource.data.operacaoId)));
         allow update: if dono(uid)
           // Campos e data só são reconferidos se mudarem: há um limite de 1.000 expressões.
           && request.resource.data.keys().hasOnly(resource.data.keys())
@@ -809,7 +858,13 @@ service cloud.firestore {
             : (op.efeitosContas[id] == delta && depoisDe('contas', id).operacaoId == opId);
         }
         function efeitoFatura(m, id) {
-          return m != null && m.faturaId == id ? m.valorCentavos : 0;
+          return m == null ? 0
+            : (m.faturaId == id
+               ? ('compraId' in m || 'sobraDe' in m ? 0 - m.valorCentavos : m.valorCentavos)
+               : (origemDaSobra(m) == id ? m.valorCentavos : 0));
+        }
+        function origemDaSobra(m) {
+          return 'sobraDe' in m ? m.cartaoId + '_' + m.sobraDe : null;
         }
         function faturaConfere(antes, depois, op, opId, id) {
           let delta = efeitoFatura(depois, id) - efeitoFatura(antes, id);
@@ -824,14 +879,16 @@ service cloud.firestore {
           let conta0 = antes == null ? null : antes.contaId;
           let destino0 = antes == null ? null : antes.contaDestinoId;
           let fatura0 = antes == null ? null : antes.faturaId;
+          let sobra = origemDaSobra(depois);
           return op.efeitosContas.keys().hasOnly([depois.contaId, depois.contaDestinoId, conta0, destino0])
-            && op.efeitosFaturas.keys().hasOnly([depois.faturaId, fatura0])
+            && op.efeitosFaturas.keys().hasOnly([depois.faturaId, fatura0, sobra])
             && (depois.contaId == null || contaConfere(a, d, op, id, depois.contaId))
             && (depois.contaDestinoId == null || contaConfere(a, d, op, id, depois.contaDestinoId))
             && (conta0 == null || conta0 == depois.contaId || contaConfere(a, d, op, id, conta0))
             && (destino0 == null || destino0 == depois.contaDestinoId || contaConfere(a, d, op, id, destino0))
             && (depois.faturaId == null || faturaConfere(a, d, op, id, depois.faturaId))
-            && (fatura0 == null || fatura0 == depois.faturaId || faturaConfere(a, d, op, id, fatura0));
+            && (fatura0 == null || fatura0 == depois.faturaId || faturaConfere(a, d, op, id, fatura0))
+            && (sobra == null || faturaConfere(a, d, op, id, sobra));
         }
 
         function movimentacaoConfere(op, antes, depois) {
@@ -854,11 +911,11 @@ service cloud.firestore {
 
         // O alvo da operação precisa ter sido gravado nesta mesma transação.
         function alvoGravado(op) {
-          return op.tipo in ['criar_movimentacao', 'editar_movimentacao', 'excluir_movimentacao']
+          return op.tipo in ['criar_movimentacao', 'editar_movimentacao', 'excluir_movimentacao', 'devolver_compra']
             ? movimentacaoConfere(op,
                 op.tipo == 'criar_movimentacao' ? null : antesDe('movimentacoes', op.alvoId),
                 depoisDe('movimentacoes', op.alvoId))
-            : (op.tipo in ['criar_parcelamento', 'editar_parcelamento', 'excluir_parcelamento']
+            : (op.tipo in ['criar_parcelamento', 'editar_parcelamento', 'excluir_parcelamento', 'devolver_parcelamento']
                ? (op.efeitosContas.size() == 0
                   && depoisDe('parcelamentos', op.alvoId).operacaoId == opId
                   && (op.tipo != 'editar_parcelamento' || op.efeitosFaturas.size() == 0))

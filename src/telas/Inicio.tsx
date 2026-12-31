@@ -8,6 +8,7 @@ import { useDados, useFaturasSemPagamento, useLinhas, useMovimentacoes } from '.
 import { useRascunho } from '../estado/rascunho';
 import { ir } from '../estado/rotas';
 import { LinhaCofrinho } from './Cofrinho';
+import { AvisoDeSobra } from './Devolucao';
 import { useDentro } from '../estado/sessao';
 import { consultasDoInicio, RECENTES } from '../servicos/adiantar';
 
@@ -48,6 +49,8 @@ export function Inicio() {
     {pagar.slice(0, 1).map(f => <button type="button" className={`due tap ${statusDaFatura(f, hoje) === 'vencida' ? 'late' : ''}`} key={f.id} onClick={() => ir(`/fatura/${f.cartaoId}/${f.mes}`)}><Icone nome="bell" />
       <span><b>Fatura do {cartoes.find(c => c.id === f.cartaoId)?.nome}</b><Valor centavos={f.totalCentavos} />, {prazo(f.dataVencimento, hoje)}</span><Icone nome="chevron-right" /></button>)}
 
+    <AvisoDeSobra />
+
     {contas.length + cofrinhos.length > 0 && <div className="rows solto">{cofrinhos.some(c => c.ativa) ? cofrinhos.filter(c => c.ativa).map(c => <LinhaCofrinho key={c.id} c={c} />)
       : <button type="button" className="row" onClick={() => ir('/cofrinho/novo')}><Ponto icone="piggy-bank" /><span><b>Criar um cofrinho</b><small>Guarde dinheiro fora do seu saldo</small></span><Icone nome="chevron-right" /></button>}</div>}
 
@@ -58,7 +61,7 @@ export function Inicio() {
         <button type="button" className="tap" onClick={() => ir('/historico', { como: 'aba' })}><Ponto icone="arrow-down-left" cor="in" /><p>Entrou</p><strong className="num in" data-teste="entrou"><Valor centavos={entrou} /></strong></button>
         <button type="button" className="tap" onClick={() => ir('/historico', { como: 'aba' })}><Ponto icone="arrow-up-right" cor="out" /><p>Saiu</p><strong className="num out" data-teste="saiu"><Valor centavos={saiu} /></strong></button></div>
       {entrou > 0 && <div className="card junto"><p><b>{resultado >= 0 ? 'Sobraram ' : 'Faltaram '}<Valor centavos={Math.abs(resultado)} /></b></p>
-        <div className={`meter ${resultado < 0 ? 'bad' : ''}`} role="img" aria-label={`Saiu ${parte}% do que entrou`}><i style={{ width: `${Math.min(100, parte)}%` }} /></div>
+        <div className={`meter ${resultado < 0 ? 'bad' : ''}`} role="img" aria-label={`Saiu ${parte}% do que entrou`}><i style={{ width: `${Math.max(0, Math.min(100, parte))}%` }} /></div>
         <p className="sm mut">{resultado >= 0 ? `De cada R$ 100 que entraram, R$ ${parte} já saíram.` : 'Saiu mais do que entrou neste mês.'}</p></div>}</section>}
     </div>
 

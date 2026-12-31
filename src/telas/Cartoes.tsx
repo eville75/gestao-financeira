@@ -12,6 +12,7 @@ import { ir, voltar } from '../estado/rotas';
 import { novoId } from '../servicos/caminhos';
 import { ativarCartao, criarCartao, editarCartao, excluirCartao } from '../servicos/cartoes';
 import { mensagemDeErro } from '../servicos/erros';
+import { AvisoDeSobra } from './Devolucao';
 
 /** Aba Cartões: em cada um, a fatura que falta pagar ou, se não houver, a que está aberta. */
 export function Cartoes() {
@@ -21,7 +22,7 @@ export function Cartoes() {
   return <TelaDeAba titulo="Cartões">
     {erro ? <Falhou tipo={erro} /> : !pronto || !faturas.valor ? <Carregando /> : !cartoes.length
       ? <Vazio icone="credit-card" titulo="Nenhum cartão ainda"><p className="mut espaco">Adicione o seu cartão de crédito para acompanhar a fatura e as compras parceladas.</p><Botao icone="plus" onClick={() => ir('/cartao/novo')}>Adicionar cartão</Botao></Vazio>
-      : <><div className="ccs">{emUso.map(c => <CartaoComFatura key={c.id} c={c} faturas={faturas.valor!} />)}</div>
+      : <><AvisoDeSobra /><div className="ccs">{emUso.map(c => <CartaoComFatura key={c.id} c={c} faturas={faturas.valor!} />)}</div>
         {!emUso.length && <p className="mut espaco">Nenhum cartão em uso.</p>}
         <div className="rows"><ItemMenu para="/parcelas" icone="layers" titulo="Compras parceladas" texto="O que ainda falta pagar" />
           <ItemMenu para="/meus-cartoes" icone="settings-2" titulo="Meus cartões" texto="Mudar datas, cor e conta" /></div>
@@ -37,7 +38,7 @@ function CartaoComFatura({ c, faturas }: { c: Cartao; faturas: Fatura[] }) {
   const abrir = () => ir(`/fatura/${c.id}/${f.mes}`);
   return <div>
     <button type="button" className="tap bt" aria-label={`Ver fatura do ${c.nome}`} onClick={abrir}><ArteCartao c={c} /></button>
-    <div className="ccinfo"><span className="mut">{pagar ? 'Fatura para pagar' : 'Fatura aberta'}</span><TagFatura status={statusDaFatura(f, hoje)} vazia={!f.totalCentavos} />
+    <div className="ccinfo"><span className="mut">{pagar ? 'Fatura para pagar' : 'Fatura aberta'}</span><TagFatura status={statusDaFatura(f, hoje)} vazia={!f.totalCentavos} credora={f.totalCentavos < 0} />
       <strong className="num"><Valor centavos={f.totalCentavos} /></strong><span className="sm mut">{prazo(f.dataVencimento, hoje)}</span>
       <Botao estilo={pagar ? '' : 'sec2'} onClick={abrir}>{pagar ? 'Ver e pagar fatura' : 'Ver fatura'}</Botao></div></div>;
 }

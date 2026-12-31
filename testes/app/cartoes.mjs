@@ -31,6 +31,16 @@ async function comprar(teclas, categoria, descricao, data) {
   if (data) { await escolher('Outra data'); await p.getByLabel('Data', { exact: true }).fill(data); }
 }
 const salvar = async () => { await botao('Salvar R$').click(); await titulo('Despesa registrada'); };
+/** Põe direto no banco uma fatura de dois meses atrás com crédito: as regras seguem o relógio do servidor, que não dá para adiantar. */
+async function semearSobra() {
+  const base = 'http://127.0.0.1:8080/v1/projects/demo-gestao/databases/(default)/documents', dono = { headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' } };
+  const ler = async c => (await (await fetch(`${base}/${c}`, dono)).json()).documents, uid = (await ler('usuarios'))[0].name.split('/').at(-1);
+  const fechada = (await ler(`usuarios/${uid}/faturas`)).find(f => f.fields.pagamentoId.stringValue), cartaoId = fechada.fields.cartaoId.stringValue;
+  const antes = d => { const [a, m, x] = d.split('-').map(Number), t = a * 12 + m - 2; return [Math.floor(t / 12), String(t % 12 + 1).padStart(2, '0'), ...(x ? [String(Math.min(x, 28)).padStart(2, '0')] : [])].join('-'); };
+  const fields = { ...fechada.fields, pagamentoId: { nullValue: null }, totalCentavos: { integerValue: '-3000' } };
+  for (const c of ['mes', 'inicioCiclo', 'fimCiclo', 'dataFechamento', 'dataVencimento', 'competencia']) fields[c] = { stringValue: antes(fields[c].stringValue) };
+  const r = await fetch(`${base}/usuarios/${uid}/faturas/${cartaoId}_${fields.mes.stringValue}`, { ...dono, method: 'PATCH', body: JSON.stringify({ fields }) }); assert(r.ok, await r.text());
+}
 const inicio = () => botao('Ir para o início').click();
 
 try {
@@ -54,7 +64,7 @@ try {
   });
   await passo('pagar desconta a conta, trava a compra e a data; desfazer devolve', async () => {
     await botao('Registrar pagamento').click(); await p.getByLabel('Quando pagou?').fill(dia(-5)); await botao('Confirmar pagamento').click(); await ver('A fatura só fechou depois'); await p.getByLabel('Quando pagou?').fill(dia(0)); await foto('56-pagar'); await botao('Confirmar pagamento').dblclick();
-    await ver('Paga em'); await foto('57-fatura-paga'); await botao(/Consulta/).click(); await ver('fatura já paga'); assert.equal(await botao('Excluir').count(), 0); await abrir('/'); await espera('saldo', 'R$ 1.880,00');
+    await ver('Paga em'); await foto('57-fatura-paga'); await botao(/Consulta/).click(); await ver('A fatura já foi paga'); assert.equal(await botao('Excluir').count(), 0); await abrir('/'); await espera('saldo', 'R$ 1.880,00');
     await comprar(['1', '00'], 'Lazer', 'Cinema', dia(-10)); await ver('Para incluir a compra, desfaça'); assert(await botao('Salvar R$').isDisabled()); await foto('58-fatura-paga-trava'); await botao('Ver fatura').click();
     await botao('Desfazer pagamento').click(); await painel('Desfazer'); await ver('Desfeito em'); await ver('Fechada'); await botao('Voltar').click(); await salvar(); await inicio(); await espera('saldo', 'R$ 2.000,00');
   });
@@ -88,8 +98,27 @@ try {
     await abrir('/meus-cartoes'); await botao(/Nubank/).click(); await botao('Parar de usar').click(); await painel('Parar de usar'); await botao('Voltar a usar').click(); await botao('Parar de usar').waitFor();
     await abrir('/historico'); await p.getByLabel('Mês').selectOption(''); await ver('em 48 vezes'); assert.equal(await p.locator('.row', { hasText: 'Sofá' }).count(), 1); await foto('68-historico');
   });
+  await passo('devolver compra de fatura não paga cancela e tira do total', async () => {
+    await abrir('/'); await comprar(['2', '0', '00'], 'Compras', 'Camisa'); await salvar(); await inicio(); await botao(/Camisa/).click(); await botao('Devolvi esta compra').click(); await ver('saem do total'); await foto('71-devolver-aberta'); await painel('Cancelar a compra'); await ver('Compra devolvida');
+    await botao(/Fatura de/).click(); await espera('total-fatura', 'R$ 56,25'); await p.locator('.row', { hasText: 'Camisa' }).getByText('Devolvida').waitFor(); await foto('72-fatura-devolvida'); await abrir('/'); await ver('Últimos lançamentos'); assert.equal(await botao(/Camisa/).count(), 0);
+  });
+  await passo('devolver compra paga vira crédito, que passa do total da fatura aberta; excluir desfaz', async () => {
+    await abrir('/cartoes'); await botao('Ver e pagar fatura').click(); await espera('total-fatura', 'R$ 220,00'); await botao('Registrar pagamento').click(); await botao('Confirmar pagamento').click(); await ver('Paga em');
+    await botao(/Consulta/).click(); await botao('Devolvi esta compra').click(); await p.getByLabel('Quanto volta para você?').fill('120,01'); await botao('Registrar devolução').click(); await ver('Você pagou'); await p.getByLabel('Quanto volta para você?').fill('100,00'); await foto('73-devolver-paga'); await botao('Registrar devolução').dblclick();
+    await titulo('Despesa'); await ver('Crédito na fatura'); await foto('74-compra-creditada'); await botao('Devolver mais uma parte').click(); assert.equal(await p.getByLabel('Quanto volta para você?').inputValue(), '20,00'); await botao('Voltar').click();
+    await botao(/Crédito na fatura/).click(); await titulo('Crédito na fatura'); await foto('75-credito'); await botao(/Fatura de/).click(); await espera('total-fatura', '− R$ 43,75'); await ver('Valor a seu favor'); await foto('76-fatura-credora');
+    await botao(/Consulta/).first().click(); await botao('Excluir').click(); await painel('Excluir'); await espera('total-fatura', 'R$ 56,25');
+  });
+  await passo('devolver parcelada credita o que foi pago, até antes do registro', async () => {
+    await abrir('/parcelas'); await botao(/Geladeira nova/).click(); await botao('Devolvi esta compra').click(); assert.equal(await p.getByLabel('Quanto volta do que').inputValue(), '700,00'); await foto('77-devolver-parcelada'); await botao('Registrar devolução').click(); await titulo('Compra parcelada'); await ver('Crédito na fatura');
+    await abrir('/parcelas'); await botao(/Sofá/).click(); await botao('Devolvi esta compra').click(); await ver('as 48 que faltam'); await painel('Cancelar a compra'); await ver('Compra cancelada'); await abrir('/cartoes'); await ver('Com crédito'); await foto('78-cartoes-credito');
+  });
+  await passo('crédito que sobra na fatura encerrada vai para a aberta', async () => {
+    await semearSobra(); await abrir('/'); await ver('Sobrou crédito no'); await foto('79-sobra-inicio'); await botao(/Sobrou crédito/).click(); await espera('total-fatura', '− R$ 30,00'); await botao('Usar crédito na fatura aberta').click(); await foto('80-usar-credito'); await painel('Usar crédito'); await ver('Crédito usado'); await espera('total-fatura', 'R$ 0,00'); await foto('81-credito-usado');
+    await botao(/Foi para a fatura/).click(); await titulo('Crédito na fatura'); await botao('Excluir').click(); await ver('volta para a fatura'); await painel('Excluir'); await espera('total-fatura', '− R$ 30,00');
+  });
   await passo('tela pequena, tema claro e computador', async () => {
-    await p.evaluate(() => { document.documentElement.dataset.modo = 'claro'; }); await abrir('/cartoes'); await ver('Ver e pagar fatura'); await p.evaluate(() => { document.documentElement.dataset.modo = 'claro'; }); await p.waitForTimeout(200); await foto('69-cartoes-claro');
+    await p.evaluate(() => { document.documentElement.dataset.modo = 'claro'; }); await abrir('/cartoes'); await ver('Ver fatura'); await p.evaluate(() => { document.documentElement.dataset.modo = 'claro'; }); await p.waitForTimeout(200); await foto('69-cartoes-claro');
     for (const [w, h] of [[320, 568], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); for (const c of ['/cartoes', '/parcelas', '/cartao/novo']) { await abrir(c); await p.locator('.cc, .compra').first().waitFor(); await cabe(); await foto(`70-${w}${c.replaceAll('/', '-')}`); } }
   });
 } catch { /* já registrado */ }

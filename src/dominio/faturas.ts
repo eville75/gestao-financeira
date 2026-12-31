@@ -63,11 +63,20 @@ export function trocarDias(c: ComDias, novos: DiasDoCartao, hoje: DataCivil) {
   return { ate, anteriores: jaGuardado ? anteriores : [...anteriores, { ate, diaFechamento: c.diaFechamento, diaVencimento: c.diaVencimento, compraNoDiaDoFechamento: c.compraNoDiaDoFechamento }] };
 }
 
-type NoCredito = Pick<Movimentacao, 'faturaId' | 'valorCentavos' | 'status' | 'situacao'>;
+/** Fechada e com valor a favor da pessoa, que precisa ir para a fatura aberta. */
+export const temSobra = (f: Pick<Fatura, 'fimCiclo' | 'totalCentavos'>, hoje: DataCivil) => f.totalCentavos < 0 && hoje > f.fimCiclo;
+
+type NoCredito = Pick<Movimentacao, 'faturaId' | 'valorCentavos' | 'status' | 'situacao'> & { cartaoId?: string | null; compraId?: string; sobraDe?: Mes };
+/** Crédito de devolução ou sobra de outra fatura: diminui a fatura em vez de somar. */
+export const ehCredito = (m: object): boolean => Boolean((m as NoCredito).compraId ?? (m as NoCredito).sobraDe);
 /** Quanto cada fatura muda quando `antes` vira `depois`. Faturas sem mudança ficam de fora. */
 export function efeitosNasFaturas(antes: NoCredito | null, depois: NoCredito | null): Record<string, Centavos> {
   const total: Record<string, Centavos> = {};
-  for (const [m, sinal] of [[antes, -1], [depois, 1]] as const)
-    if (m?.faturaId && m.situacao === 'ativa' && m.status === 'efetivada') total[m.faturaId] = (total[m.faturaId] ?? 0) + sinal * m.valorCentavos;
+  const somar = (id: string, v: Centavos) => { total[id] = (total[id] ?? 0) + v; };
+  for (const [m, sinal] of [[antes, -1], [depois, 1]] as const) {
+    if (!m?.faturaId || m.situacao !== 'ativa' || m.status !== 'efetivada') continue;
+    somar(m.faturaId, sinal * (ehCredito(m) ? -m.valorCentavos : m.valorCentavos));
+    if (m.sobraDe) somar(idDaFatura(m.cartaoId!, m.sobraDe), sinal * m.valorCentavos);
+  }
   return Object.fromEntries(Object.entries(total).filter(([, v]) => v !== 0));
 }

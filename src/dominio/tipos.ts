@@ -81,18 +81,23 @@ export type Receita = MovimentacaoBase & SemCartao & SemParcela &
   { tipo: 'receita'; categoriaId: string; formaPagamento: null; contaId: string; contaDestinoId: null };
 export type Transferencia = MovimentacaoBase & SemCartao & SemParcela &
   { tipo: 'transferencia'; categoriaId: null; formaPagamento: null; contaId: string; contaDestinoId: string;
-    /** Movimento de cofrinho; ausente nas transferências comuns. */ cofrinho?: ModoCofrinho };
+    /** Movimento de cofrinho; ausente nas transferências comuns. */ cofrinho?: ModoCofrinho; sobraDe?: undefined };
+/** Leva para a fatura aberta o crédito que sobrou numa fatura encerrada. */
+export type SobraDeFatura = MovimentacaoBase & SemParcela &
+  { tipo: 'transferencia'; categoriaId: null; formaPagamento: null; contaId: null; contaDestinoId: null; cofrinho?: undefined;
+    cartaoId: string; faturaId: string; faturaMes: Mes; /** Mês da fatura de onde o crédito saiu. */ sobraDe: Mes };
 export type DespesaEmConta = MovimentacaoBase & SemCartao & SemParcela &
   { tipo: 'despesa'; categoriaId: string; formaPagamento: 'dinheiro' | 'pix' | 'debito' | 'boleto'; contaId: string; contaDestinoId: null };
 export type DespesaNoCredito = MovimentacaoBase & (SemParcela | ComParcela) &
   { tipo: 'despesa'; categoriaId: string; formaPagamento: 'credito'; contaId: null; contaDestinoId: null;
-    cartaoId: string; faturaId: string; faturaMes: Mes };
+    cartaoId: string; faturaId: string; faturaMes: Mes;
+    /** Crédito de devolução: diminui a fatura e os gastos. É o id da compra ou, se `compraParcelada`, do parcelamento. */ compraId?: string; compraParcelada?: boolean };
 /** usuarios/{uid}/movimentacoes/{id}; parcelas usam o id {parcelamentoId}_{parcelaNumero} */
-export type Movimentacao = Receita | Transferencia | DespesaEmConta | DespesaNoCredito;
+export type Movimentacao = Receita | Transferencia | SobraDeFatura | DespesaEmConta | DespesaNoCredito;
 
 export type TipoOperacao =
-  | 'criar_movimentacao' | 'editar_movimentacao' | 'excluir_movimentacao'
-  | 'criar_parcelamento' | 'editar_parcelamento' | 'cancelar_parcelamento' | 'excluir_parcelamento'
+  | 'criar_movimentacao' | 'editar_movimentacao' | 'excluir_movimentacao' | 'devolver_compra'
+  | 'criar_parcelamento' | 'editar_parcelamento' | 'cancelar_parcelamento' | 'excluir_parcelamento' | 'devolver_parcelamento'
   | 'pagar_fatura' | 'estornar_pagamento' | 'ajustar_saldo_inicial' | 'reprogramar_faturas';
 
 export type TipoMovimentacao = Movimentacao['tipo'];
