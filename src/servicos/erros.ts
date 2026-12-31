@@ -1,6 +1,17 @@
 /** Erro com texto pronto para a pessoa ler. */
 export class ErroConhecido extends Error {}
 
+/** Por que uma leitura falhou. `preparando`: o banco ainda monta as buscas de uma versão recém-publicada. */
+export type Falha = 'internet' | 'preparando' | 'limite' | 'outra';
+export function tipoDeFalha(e: unknown): Falha {
+  const codigo = (e as { code?: string } | null)?.code ?? '';
+  // O detalhe fica no console para quem for investigar; a tela mostra só o que ajuda a pessoa.
+  console.warn('Falha ao ler:', codigo || e);
+  if (!navigator.onLine || /unavailable|network/.test(codigo)) return 'internet';
+  if (/failed-precondition/.test(codigo)) return 'preparando';
+  return /resource-exhausted/.test(codigo) ? 'limite' : 'outra';
+}
+
 const SEM_CONEXAO = 'Sem conexão com a internet. Confira e tente de novo.';
 
 export function mensagemDeErro(e: unknown): string {

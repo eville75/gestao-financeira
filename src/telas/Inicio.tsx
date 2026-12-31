@@ -10,16 +10,17 @@ import { useDentro } from '../estado/sessao';
 
 export function Inicio() {
   const { perfil } = useDentro();
-  const { contas, pronto, falhou, hoje, oculto, alternarOculto } = useDados();
+  const { contas, pronto, falha, hoje, oculto, alternarOculto } = useDados();
   const { comecar } = useRascunho();
   const mes = mesDe(hoje);
   const doMes = useMovimentacoes({ mes });
-  const recentes = useMovimentacoes({ ateData: hoje, limite: 4 });
+  const recentes = useMovimentacoes({ ateData: hoje, limite: 6 });
   const nome = perfil.nome.split(' ')[0];
 
-  if (falhou || doMes.falhou || recentes.falhou) return <main className="scr tabs"><div className="body"><h1 tabIndex={-1} className="titulo-aba">Início</h1><Falhou /></div></main>;
+  if (falha) return <main className="scr tabs"><div className="body"><h1 tabIndex={-1} className="titulo-aba">Início</h1><Falhou tipo={falha} /></div></main>;
   if (!pronto) return <main className="scr tabs"><div className="body"><Carregando /></div></main>;
 
+  const falhaMovs = doMes.falha ?? recentes.falha;
   const total = contas.reduce((s, c) => s + c.saldoAtualCentavos, 0);
   const emUso = contas.filter(c => c.ativa).length;
   const { entrou, saiu, resultado } = resumir(doMes.lista ?? []);
@@ -30,6 +31,7 @@ export function Inicio() {
       <div><h1 tabIndex={-1}>{saudacao()}, {nome}!</h1><p className="sm mut quebra">{perfil.email}</p></div>
       <button type="button" className="rnd tap" aria-label={oculto ? 'Mostrar valores' : 'Esconder valores'} onClick={alternarOculto}><Icone nome={oculto ? 'eye-off' : 'eye'} /></button></div>
 
+    <div className="colunas"><div>
     {contas.length === 0
       ? <section className="hero"><h2>Comece pela sua conta</h2><p className="espaco">Diga onde está o seu dinheiro hoje: no banco, na carteira ou nos dois.</p><Botao icone="plus" onClick={() => ir('/conta/nova')}>Adicionar minha conta</Botao></section>
       : <section className="hero"><p>Você tem hoje</p><p className="big num" data-teste="saldo"><Valor centavos={total} /></p>
@@ -38,16 +40,18 @@ export function Inicio() {
 
     <LinhaInstalar envolver={l => <div className="rows solto">{l}</div>} />
 
-    <section className="sec"><h2>Seu mês <span className="mut mes">{mesCurto(mes)}</span></h2>
+    {!falhaMovs && <section className="sec"><h2>Seu mês <span className="mut mes">{mesCurto(mes)}</span></h2>
       <div className="duo">
         <button type="button" className="tap" onClick={() => ir('/historico', { como: 'aba' })}><Ponto icone="arrow-down-left" cor="in" /><p>Entrou</p><strong className="num in" data-teste="entrou"><Valor centavos={entrou} /></strong></button>
         <button type="button" className="tap" onClick={() => ir('/historico', { como: 'aba' })}><Ponto icone="arrow-up-right" cor="out" /><p>Saiu</p><strong className="num out" data-teste="saiu"><Valor centavos={saiu} /></strong></button></div>
       {entrou > 0 && <div className="card junto"><p><b>{resultado >= 0 ? 'Sobraram ' : 'Faltaram '}<Valor centavos={Math.abs(resultado)} /></b></p>
         <div className={`meter ${resultado < 0 ? 'bad' : ''}`} role="img" aria-label={`Saiu ${parte}% do que entrou`}><i style={{ width: `${Math.min(100, parte)}%` }} /></div>
-        <p className="sm mut">{resultado >= 0 ? `De cada R$ 100 que entraram, R$ ${parte} já saíram.` : 'Saiu mais do que entrou neste mês.'}</p></div>}</section>
+        <p className="sm mut">{resultado >= 0 ? `De cada R$ 100 que entraram, R$ ${parte} já saíram.` : 'Saiu mais do que entrou neste mês.'}</p></div>}</section>}
+    </div>
 
     <section className="sec"><div className="sechead"><h2>Últimos lançamentos</h2>{!!recentes.lista?.length && <button type="button" className="lnk" onClick={() => ir('/historico', { como: 'aba' })}>Ver tudo</button>}</div>
-      {!recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(m => <LinhaMov key={m.id} m={m} />)}</div>
+      {falhaMovs ? <Falhou tipo={falhaMovs} /> : !recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(m => <LinhaMov key={m.id} m={m} />)}</div>
         : <Info icone="list"><p>O que você registrar aparece aqui.</p></Info>}</section>
+    </div>
   </div></main>;
 }

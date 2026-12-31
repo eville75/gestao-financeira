@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Botao, Icone, Info } from '../componentes/base';
 import { Campo, Chave, Erro, Escolha, Grupo, type Opcao } from '../componentes/campos';
 import { iconeCategoria, iconeConta } from '../componentes/financas';
@@ -33,6 +33,18 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
   const data = dataDoRascunho(r, hoje);
   const pendencia = Object.values(errosDoPasso(r, data, passo))[0];
   const futuro = data > hoje;
+
+  // No computador, o valor também pode ser digitado no teclado.
+  useEffect(() => {
+    if (passo !== 1) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+      if (/^\d$/.test(e.key)) mudar({ valorCentavos: digitar(r.valorCentavos, e.key) });
+      if (e.key === 'Backspace') mudar({ valorCentavos: digitar(r.valorCentavos, 'apagar') });
+    };
+    addEventListener('keydown', tecla);
+    return () => removeEventListener('keydown', tecla);
+  }, [passo, r.valorCentavos, mudar]);
 
   const sairDaqui = () => {
     const fim = () => recuar(base, { como: 'volta', depois: limpar });
@@ -106,7 +118,7 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
           : <Chave titulo={JA[r.tipo]} detalhe={r.jaAconteceu ? 'O saldo muda agora' : 'Fica como previsto, sem mudar o saldo'} ligada={r.jaAconteceu} aoMudar={v => mudar({ jaAconteceu: v })} />}</>}</>;
   }
 
-  return <main className={`scr ${passo === 1 ? 'w1' : ''}`}>
+  return <main className={`scr estreita ${passo === 1 ? 'w1' : ''}`}>
     <header className="head"><button type="button" className="rnd tap" aria-label="Voltar" disabled={ocupado} onClick={() => passo === 1 ? sairDaqui() : voltar(`/novo/${passo - 1}`)}><Icone nome="chevron-left" /></button>
       <div className="prog" role="img" aria-label={`Passo ${passo} de 3`}>{[1, 2, 3].map(i => <i key={i} className={i <= passo ? 'on' : ''} />)}</div>
       <button type="button" className="rnd tap" aria-label="Fechar" disabled={ocupado} onClick={sairDaqui}><Icone nome="x" /></button></header>

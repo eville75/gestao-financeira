@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Botao, Carregando, Icone, Vazio } from './componentes/base';
-import { ehAba, Menu } from './componentes/Menu';
+import { Menu } from './componentes/Menu';
 import type { Passo } from './dominio/movimentacoes';
 import { ProvedorAvisos } from './estado/avisos';
 import { ProvedorDados } from './estado/dados';
@@ -61,7 +61,7 @@ export function App() {
     case 'negado': tela = <Negado email={sessao.email} />; break;
     case 'primeiroAcesso': tela = <PrimeiroAcesso usuario={sessao.usuario} />; break;
     // A chave recomeça tudo quando muda a pessoa: nada de uma conta aparece para outra.
-    case 'dentro': tela = <ProvedorDados key={sessao.usuario.uid}><Interna caminho={caminho} admin={sessao.admin} />{ehAba(caminho) && <Menu caminho={caminho} />}</ProvedorDados>;
+    case 'dentro': tela = <ProvedorDados key={sessao.usuario.uid}><Interna caminho={caminho} admin={sessao.admin} />{!/^\/(novo|salvo)/.test(caminho) && <Menu caminho={caminho} />}</ProvedorDados>;
   }
   return <ProvedorRascunho><ProvedorAvisos><SemInternet />{tela}</ProvedorAvisos></ProvedorRascunho>;
 }

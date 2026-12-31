@@ -22,7 +22,7 @@ export function Historico() {
   const filtrando = Boolean(f.busca.trim() || f.tipo || f.categoriaId);
   // Em "Todos os meses" a lista vem aos poucos; ao procurar, vem inteira, para não esconder resultados.
   const limite = f.mes || filtrando ? undefined : POR_PAGINA * paginas;
-  const { lista, falhou } = useMovimentacoes({ mes: f.mes || undefined, limite });
+  const { lista, falha } = useMovimentacoes({ mes: f.mes || undefined, limite });
   const achados = filtrar(lista ?? [], f);
   const dias = achados.reduce<[string, Movimentacao[]][]>((d, m) => {
     if (d.at(-1)?.[0] === m.data) d.at(-1)![1].push(m); else d.push([m.data, [m]]);
@@ -38,7 +38,7 @@ export function Historico() {
         <option value="">Categorias</option>{categorias.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></div>
     <Escolha nome="tipo" rotulo="Tipo" estilo="pills four" valor={f.tipo} aoMudar={t => mudar({ tipo: t as Filtro['tipo'] })}
       opcoes={[{ id: '', nome: 'Tudo' }, { id: 'receita', nome: 'Entrou' }, { id: 'despesa', nome: 'Saiu' }, { id: 'transferencia', nome: 'Transferi' }]} />
-    {falhou ? <Falhou /> : !lista ? <Carregando /> : !achados.length
+    {falha ? <Falhou tipo={falha} /> : !lista ? <Carregando /> : !achados.length
       ? <Vazio icone="search" titulo="Nada por aqui"><p className="mut espaco">{filtrando || f.mes ? 'Tente outro mês ou limpe os filtros.' : 'Você ainda não registrou nada.'}</p>
         {(filtrando || f.mes) && <Botao estilo="sec2" onClick={() => mudar({ busca: '', mes: '', tipo: '', categoriaId: '' })}>Ver todos os meses</Botao>}</Vazio>
       : dias.map(([dia, movs]) => <section key={dia}><h2 className="day">{diaPorExtenso(dia, hoje)}</h2><div className="rows">{movs.map(m => <LinhaMov key={m.id} m={m} />)}</div></section>)}

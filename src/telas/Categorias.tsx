@@ -11,19 +11,19 @@ import { ativarCategoria, excluirCategoria, salvarCategoria } from '../servicos/
 import { mensagemDeErro } from '../servicos/erros';
 
 export function Categorias() {
-  const { categorias, pronto, falhou } = useDados();
+  const { categorias, pronto, falha } = useDados();
   return <Tela titulo="Categorias" reserva="/ajustes" rodape={<Botao estilo="sec2" icone="plus" onClick={() => ir('/categoria/nova')}>Adicionar categoria</Botao>}>
-    {falhou ? <Falhou /> : !pronto ? <Carregando /> : (['despesa', 'receita'] as const).map(t => <section key={t}><h2 className="day">{t === 'despesa' ? 'Despesas' : 'Receitas'}</h2>
+    {falha ? <Falhou tipo={falha} /> : !pronto ? <Carregando /> : (['despesa', 'receita'] as const).map(t => <section key={t}><h2 className="day">{t === 'despesa' ? 'Despesas' : 'Receitas'}</h2>
       <div className="rows">{categorias.filter(c => c.tipo === t).map(c => <button type="button" className="row" key={c.id} onClick={() => ir(`/categoria/${c.id}`)}>
         <Ponto icone={iconeCategoria(c.id)} cor={t === 'receita' ? 'in' : ''} /><span><b>{c.nome}</b></span>{c.ativa ? <Icone nome="chevron-right" /> : <span className="tag">Fora de uso</span>}</button>)}</div></section>)}
   </Tela>;
 }
 
 export function EditarCategoria({ id }: { id: string }) {
-  const { categorias, pronto, falhou } = useDados();
+  const { categorias, pronto, falha } = useDados();
   if (id === 'nova') return <Formulario />;
   const c = categorias.find(x => x.id === id);
-  if (!c) return <Tela titulo="Categoria" reserva="/categorias">{falhou ? <Falhou /> : pronto ? <Vazio icone="search" titulo="Esta categoria não existe mais" /> : <Carregando />}</Tela>;
+  if (!c) return <Tela titulo="Categoria" reserva="/categorias">{falha ? <Falhou tipo={falha} /> : pronto ? <Vazio icone="search" titulo="Esta categoria não existe mais" /> : <Carregando />}</Tela>;
   return <Formulario categoria={c} />;
 }
 
