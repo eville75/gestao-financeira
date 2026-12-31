@@ -6,7 +6,7 @@ const ABAS = [['/', 'Início', 'house'], ['/historico', 'Histórico', 'list'], n
 export const ehAba = (caminho: string) => ABAS.some(a => a?.[0] === caminho);
 
 /** Aba a que cada tela interna pertence, para marcar no menu lateral. */
-const PERTENCE: Record<string, string> = { lancamento: '/historico', contas: '/ajustes', conta: '/ajustes', cofrinhos: '/ajustes', cofrinho: '/ajustes', categorias: '/ajustes', categoria: '/ajustes', privacidade: '/ajustes', ajuda: '/ajustes', pessoas: '/ajustes', atender: '/ajustes' };
+const PERTENCE: Record<string, string> = { 'meus-cartoes': '/cartoes', cartao: '/cartoes', fatura: '/cartoes', parcelas: '/cartoes', compra: '/cartoes', parcela: '/cartoes', lancamento: '/historico', contas: '/ajustes', conta: '/ajustes', cofrinhos: '/ajustes', cofrinho: '/ajustes', categorias: '/ajustes', categoria: '/ajustes', privacidade: '/ajustes', ajuda: '/ajustes', pessoas: '/ajustes', atender: '/ajustes' };
 
 /** No celular fica embaixo e só nas abas. Em telas largas vira barra lateral e continua nas telas internas. */
 export function Menu({ caminho }: { caminho: string }) {

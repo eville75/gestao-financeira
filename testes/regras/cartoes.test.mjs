@@ -25,3 +25,9 @@ test('cadastro de cartão: cor em #rrggbb, conta bancária ativa e dias válidos
   const criar = (id, x = {}) => setDoc(doc(db, `usuarios/ana/cartoes/${id}`), { nome: 'Roxo', instituicao: 'Banco', cor: '#8A05be', diaFechamento: 31, diaVencimento: 7, compraNoDiaDoFechamento: 'proxima_fatura', contaPagamentoId: 'banco1', faturasPagas: [], ativo: true, emUso: false, operacaoId: null, ...d(), ...x });
   await assertSucceeds(criar('k2')); await assertSucceeds(updateDoc(doc(db, 'usuarios/ana/cartoes/k2'), { cor: '#112233', atualizadoEm: serverTimestamp() }));
   for (const x of [{ cor: 'roxo' }, { cor: '#fff' }, { cor: null }, { diaFechamento: 32 }, { contaPagamentoId: 'carteira' }, { contaPagamentoId: 'inativa' }, { faturasPagas: ['2026-10'] }]) await assertFails(criar('k3', x)); });
+test('trocar os dias de cartão em uso guarda os antigos; sem guardar, ou mexendo no histórico, é recusado', async () => {
+  const { updateDoc, doc, serverTimestamp } = await import('firebase/firestore'); const mudar = x => updateDoc(doc(db, 'usuarios/ana/cartoes/k1'), { ...x, atualizadoEm: serverTimestamp() });
+  const velhos = { diaFechamento: 28, diaVencimento: 5, compraNoDiaDoFechamento: 'fatura_atual' }, h1 = { ate: '2026-12', ...velhos };
+  await assertFails(mudar({ diaFechamento: 10 })); await assertFails(mudar({ diaFechamento: 10, anteriores: [{ ...h1, diaFechamento: 27 }] })); await assertFails(mudar({ diaFechamento: 10, anteriores: [{ ...h1, ate: 'x' }] }));
+  await assertSucceeds(mudar({ diaFechamento: 10, anteriores: [h1] })); await assertFails(mudar({ anteriores: [] })); await assertFails(mudar({ anteriores: [{ ...h1, diaVencimento: 9 }] }));
+  await assertSucceeds(mudar({ diaFechamento: 12 })); await assertFails(mudar({ diaFechamento: 13, anteriores: [h1, { ...h1, diaFechamento: 12 }] })); await assertSucceeds(mudar({ diaFechamento: 13, anteriores: [h1, { ...h1, ate: '2027-03', diaFechamento: 12 }] })); });

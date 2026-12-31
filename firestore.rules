@@ -324,7 +324,7 @@ service cloud.firestore {
       match /cartoes/{cartaoId} {
         function cartaoValido(c) {
           return c.keys().hasOnly(['nome', 'instituicao', 'cor', 'diaFechamento', 'diaVencimento',
-                                   'compraNoDiaDoFechamento', 'contaPagamentoId', 'faturasPagas',
+                                   'compraNoDiaDoFechamento', 'anteriores', 'contaPagamentoId', 'faturasPagas',
                                    'ativo', 'emUso', 'operacaoId', 'criadoEm', 'atualizadoEm'])
             && texto(c.nome, 60)
             && texto(c.instituicao, 60)
@@ -332,6 +332,7 @@ service cloud.firestore {
             && c.diaFechamento is int && c.diaFechamento >= 1 && c.diaFechamento <= 31
             && c.diaVencimento is int && c.diaVencimento >= 1 && c.diaVencimento <= 31
             && c.compraNoDiaDoFechamento in ['fatura_atual', 'proxima_fatura']
+            && c.get('anteriores', []) is list && c.get('anteriores', []).size() <= 100
             && c.faturasPagas is list
             && c.ativo is bool
             && c.emUso is bool;
@@ -340,6 +341,20 @@ service cloud.firestore {
         function contaDePagamentoValida(id) {
           let conta = depoisDe('contas', id);
           return conta.tipo == 'banco' && conta.ativa == true && conta.emUso == true;
+        }
+
+        // Trocar os dias de um cartão em uso guarda os que valiam: as faturas antigas dependem deles (RN09).
+        function diasPreservados(antes, depois) {
+          let a = antes.get('anteriores', []);
+          let d = depois.get('anteriores', []);
+          return d == a
+            ? (antes.emUso == false || a.size() > 0
+               || !depois.diff(antes).affectedKeys().hasAny(['diaFechamento', 'diaVencimento', 'compraNoDiaDoFechamento']))
+            : (d.size() == a.size() + 1
+               && mesValido(d[a.size()].ate)
+               && (a.size() == 0 || d[a.size()].ate > a[a.size() - 1].ate)
+               && d == a.concat([{ 'ate': d[a.size()].ate, 'diaFechamento': antes.diaFechamento, 'diaVencimento': antes.diaVencimento,
+                                   'compraNoDiaDoFechamento': antes.compraNoDiaDoFechamento }]));
         }
 
         // faturasPagas é a trava que as compras consultam. Ela só muda junto com a fatura.
@@ -362,12 +377,14 @@ service cloud.firestore {
           && cartaoValido(request.resource.data)
           && contaDePagamentoValida(request.resource.data.contaPagamentoId)
           && request.resource.data.faturasPagas == []
+          && !('anteriores' in request.resource.data)
           && request.resource.data.ativo == true
           && request.resource.data.emUso == false
           && request.resource.data.operacaoId == null
           && novoCarimbo(request.resource.data);
         allow update: if dono(uid)
           && cartaoValido(request.resource.data)
+          && diasPreservados(resource.data, request.resource.data)
           && carimboAtualizado(resource.data, request.resource.data)
           && (resource.data.emUso == false || request.resource.data.emUso == true)
           && (request.resource.data.contaPagamentoId == resource.data.contaPagamentoId

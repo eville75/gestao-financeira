@@ -2,18 +2,21 @@
 
 Sistema de controle financeiro pessoal, feito para o celular. Até cinco pessoas, cada uma com a sua área, sem que uma veja a da outra.
 
-## O que já funciona (Etapa 3)
+## O que já funciona (Etapas 3 e 4)
 
 - Entrada com conta Google, só para e-mails autorizados pelo administrador.
 - Contas bancárias e dinheiro em espécie, com saldo inicial e saldo atual.
 - Cofrinho: dinheiro guardado fora do saldo e das receitas, com controle do que foi tirado e falta devolver.
 - Categorias de receitas e despesas.
 - Receitas, despesas (Pix, débito, dinheiro e boleto) e transferências, previstas ou efetivadas.
+- Cartões de crédito com fechamento, vencimento e a regra da compra no dia do fechamento.
+- Faturas com situação (aberta, fechada, vencida, paga), pagamento e desfazer pagamento. Fatura paga trava as compras dela.
+- Compras à vista e parceladas no crédito, inclusive atrasadas e em andamento, com correção e cancelamento de parcelas.
 - Histórico com pesquisa e filtros, edição, exclusão e desfazer.
 - Ajuda técnica por código: a pessoa libera a leitura dos próprios dados por até 30 minutos.
 - Instalação na tela inicial do Android e do iPhone.
 
-Cartões, faturas e parcelas entram na Etapa 4. Painel completo, exportação e backup, na Etapa 5.
+Painel completo, exportação e backup entram na Etapa 5. Devoluções e estornos de compras ainda dependem de definição.
 
 ## Publicar
 
@@ -41,6 +44,7 @@ Usa só o plano gratuito do Firebase (Spark). Precisa de Node 22.12 ou mais novo
 | `npm test` | Regras de negócio |
 | `npm run test:regras` | Regras de segurança do banco, no emulador |
 | `npm run test:app` | Uso completo no navegador, com login e banco simulados |
+| `npm run test:cartoes` | Cartões, faturas e parcelas no navegador |
 
 Os emuladores precisam de Java 25.
 

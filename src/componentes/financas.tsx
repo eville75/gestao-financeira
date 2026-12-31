@@ -1,5 +1,7 @@
+import { dataBR } from '../dominio/datas';
 import { reais } from '../dominio/dinheiro';
 import { NOME_FORMA } from '../dominio/movimentacoes';
+import type { CompraParcelada, Linha } from '../dominio/parcelas';
 import type { Conta, Movimentacao } from '../dominio/tipos';
 import { useDados } from '../estado/dados';
 import { ir } from '../estado/rotas';
@@ -29,10 +31,27 @@ export const useNomeConta = () => {
   return (id: string | null) => [...contas, ...cofrinhos].find(c => c.id === id)?.nome ?? 'Conta';
 };
 
-export function LinhaMov({ m }: { m: Movimentacao }) {
-  const nome = useNomeConta();
+export const useNomeCartao = () => {
+  const { cartoes } = useDados();
+  return (id: string | null) => cartoes.find(c => c.id === id)?.nome ?? 'Cartão';
+};
+
+/** Compra parcelada vista como um lançamento só. */
+export function LinhaCompra({ c }: { c: CompraParcelada }) {
+  const cartao = useNomeCartao(), p = c.parcelamento;
+  return <button type="button" className="row" onClick={() => ir(`/compra/${p.id}`)}>
+    <Ponto icone={iconeCategoria(c.categoriaId)} />
+    <span><b>{c.descricao}</b><small>{cartao(p.cartaoId)}, em {p.parcelasTotal} vezes</small>{p.situacao === 'cancelado' && <span className="tag">Cancelada</span>}</span>
+    <span className="num">− <Valor centavos={p.valorTotalCentavos} /></span>
+  </button>;
+}
+export const LinhaGeral = ({ l }: { l: Linha }) => 'parcelamento' in l ? <LinhaCompra c={l} /> : <LinhaMov m={l} />;
+
+export function LinhaMov({ m, comData }: { m: Movimentacao; /** Na fatura, a data importa mais que o cartão. */ comData?: boolean }) {
+  const nome = useNomeConta(), cartao = useNomeCartao();
   const detalhe = m.tipo === 'transferencia' ? `${nome(m.contaId)} para ${nome(m.contaDestinoId)}`
-    : m.tipo === 'receita' ? `Entrou em ${nome(m.contaId)}` : m.formaPagamento && NOME_FORMA[m.formaPagamento];
+    : m.tipo === 'receita' ? `Entrou em ${nome(m.contaId)}` 
+    : m.cartaoId ? `${comData ? dataBR(m.data) : cartao(m.cartaoId)}${m.parcelaNumero ? `, parcela ${m.parcelaNumero} de ${m.parcelasTotal}` : ''}` : m.formaPagamento && NOME_FORMA[m.formaPagamento];
   return <button type="button" className="row" onClick={() => ir(`/lancamento/${m.id}`)}>
     <IconeMov m={m} />
     <span><b>{m.descricao}</b><small>{detalhe}</small>{m.status === 'prevista' && <span className="tag warn">Prevista</span>}</span>

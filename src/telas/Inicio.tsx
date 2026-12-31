@@ -1,23 +1,26 @@
 import { Botao, Carregando, Falhou, Icone, Info, Ponto } from '../componentes/base';
-import { LinhaMov, Valor } from '../componentes/financas';
+import { LinhaGeral, Valor } from '../componentes/financas';
 import { LinhaInstalar } from '../componentes/Instalar';
 import { mesCurto, mesDe, saudacao } from '../dominio/datas';
+import { faltaPagar, prazo, statusDaFatura } from '../dominio/faturas';
 import { resumir } from '../dominio/movimentacoes';
-import { useDados, useMovimentacoes } from '../estado/dados';
+import { useDados, useFaturasSemPagamento, useLinhas, useMovimentacoes } from '../estado/dados';
 import { useRascunho } from '../estado/rascunho';
 import { ir } from '../estado/rotas';
 import { LinhaCofrinho } from './Cofrinho';
 import { useDentro } from '../estado/sessao';
-import { consultasDoInicio } from '../servicos/adiantar';
+import { consultasDoInicio, RECENTES } from '../servicos/adiantar';
 
 export function Inicio() {
   const { perfil } = useDentro();
-  const { contas, cofrinhos, pronto, falha, hoje, oculto, alternarOculto } = useDados();
+  const { contas, cofrinhos, cartoes, pronto, falha, hoje, oculto, alternarOculto } = useDados();
   const { comecar } = useRascunho();
   const mes = mesDe(hoje);
-  const [consultaMes, consultaRecentes] = consultasDoInicio(hoje);
+  const [consultaMes] = consultasDoInicio(hoje);
   const doMes = useMovimentacoes(consultaMes);
-  const recentes = useMovimentacoes(consultaRecentes);
+  const recentes = useLinhas({ limite: RECENTES, ateData: hoje });
+  // Se esta leitura falhar, a tela segue sem o aviso; a aba Cartões mostra o erro.
+  const pagar = useFaturasSemPagamento().valor?.filter(f => faltaPagar(f, hoje)) ?? [];
   const nome = perfil.nome.split(' ')[0];
 
   if (falha) return <main className="scr tabs"><div className="body"><h1 tabIndex={-1} className="titulo-aba">Início</h1><Falhou tipo={falha} /></div></main>;
@@ -42,6 +45,9 @@ export function Inicio() {
         <Botao icone="plus" onClick={() => comecar()}>Adicionar novo lançamento</Botao>
         <button type="button" className="go" onClick={() => ir('/contas')}>{emUso === 1 ? 'Ver minha conta' : `Ver minhas ${emUso} contas`}<Icone nome="chevron-right" /></button></section>}
 
+    {pagar.slice(0, 1).map(f => <button type="button" className={`due tap ${statusDaFatura(f, hoje) === 'vencida' ? 'late' : ''}`} key={f.id} onClick={() => ir(`/fatura/${f.cartaoId}/${f.mes}`)}><Icone nome="bell" />
+      <span><b>Fatura do {cartoes.find(c => c.id === f.cartaoId)?.nome}</b><Valor centavos={f.totalCentavos} />, {prazo(f.dataVencimento, hoje)}</span><Icone nome="chevron-right" /></button>)}
+
     {contas.length + cofrinhos.length > 0 && <div className="rows solto">{cofrinhos.some(c => c.ativa) ? cofrinhos.filter(c => c.ativa).map(c => <LinhaCofrinho key={c.id} c={c} />)
       : <button type="button" className="row" onClick={() => ir('/cofrinho/novo')}><Ponto icone="piggy-bank" /><span><b>Criar um cofrinho</b><small>Guarde dinheiro fora do seu saldo</small></span><Icone nome="chevron-right" /></button>}</div>}
 
@@ -57,7 +63,7 @@ export function Inicio() {
     </div>
 
     <section className="sec"><div className="sechead"><h2>Últimos lançamentos</h2>{!!recentes.lista?.length && <button type="button" className="lnk" onClick={() => ir('/historico', { como: 'aba' })}>Ver tudo</button>}</div>
-      {falhaMovs ? <Falhou tipo={falhaMovs} /> : !recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(m => <LinhaMov key={m.id} m={m} />)}</div>
+      {falhaMovs ? <Falhou tipo={falhaMovs} /> : !recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(l => <LinhaGeral key={'parcelamento' in l ? l.parcelamento.id : l.id} l={l} />)}</div>
         : <Info icone="list"><p>O que você registrar aparece aqui.</p></Info>}</section>
     </div>
   </div></main>;

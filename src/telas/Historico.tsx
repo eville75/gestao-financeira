@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Botao, Carregando, Falhou, Icone, TelaDeAba, Vazio } from '../componentes/base';
 import { Escolha } from '../componentes/campos';
-import { LinhaMov } from '../componentes/financas';
+import { LinhaGeral } from '../componentes/financas';
 import { diaPorExtenso, mesCurto, mesDe, somarMeses } from '../dominio/datas';
 import { filtrar, type Filtro } from '../dominio/movimentacoes';
-import type { Movimentacao } from '../dominio/tipos';
-import { useDados, useMovimentacoes } from '../estado/dados';
+import type { Linha } from '../dominio/parcelas';
+import { useDados, useLinhas } from '../estado/dados';
 
 const POR_PAGINA = 100;
 /** Guardado fora da tela para continuar igual ao voltar de um lançamento. */
@@ -22,9 +22,9 @@ export function Historico() {
   const filtrando = Boolean(f.busca.trim() || f.tipo || f.categoriaId);
   // Em "Todos os meses" a lista vem aos poucos; ao procurar, vem inteira, para não esconder resultados.
   const limite = f.mes || filtrando ? undefined : POR_PAGINA * paginas;
-  const { lista, falha } = useMovimentacoes({ mes: f.mes || undefined, limite });
-  const achados = filtrar(lista ?? [], f);
-  const dias = achados.reduce<[string, Movimentacao[]][]>((d, m) => {
+  const { lista, falha } = useLinhas({ mes: f.mes || undefined, limite });
+  const achados = filtrar<Linha>(lista ?? [], f);
+  const dias = achados.reduce<[string, Linha[]][]>((d, m) => {
     if (d.at(-1)?.[0] === m.data) d.at(-1)![1].push(m); else d.push([m.data, [m]]);
     return d;
   }, []);
@@ -41,7 +41,7 @@ export function Historico() {
     {falha ? <Falhou tipo={falha} /> : !lista ? <Carregando /> : !achados.length
       ? <Vazio icone="search" titulo="Nada por aqui"><p className="mut espaco">{filtrando || f.mes ? 'Tente outro mês ou limpe os filtros.' : 'Você ainda não registrou nada.'}</p>
         {(filtrando || f.mes) && <Botao estilo="sec2" onClick={() => mudar({ busca: '', mes: '', tipo: '', categoriaId: '' })}>Ver todos os meses</Botao>}</Vazio>
-      : dias.map(([dia, movs]) => <section key={dia}><h2 className="day">{diaPorExtenso(dia, hoje)}</h2><div className="rows">{movs.map(m => <LinhaMov key={m.id} m={m} />)}</div></section>)}
+      : dias.map(([dia, linhas]) => <section key={dia}><h2 className="day">{diaPorExtenso(dia, hoje)}</h2><div className="rows">{linhas.map(l => <LinhaGeral key={'parcelamento' in l ? l.parcelamento.id : l.id} l={l} />)}</div></section>)}
     {limite && lista?.length === limite && <div className="depois"><Botao estilo="sec2" onClick={() => setPaginas(p => p + 1)}>Mostrar mais</Botao></div>}
   </TelaDeAba>;
 }

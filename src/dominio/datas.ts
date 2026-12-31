@@ -22,6 +22,7 @@ export function dataExiste(v: string): boolean {
   return paraDataCivil(new Date(a, m - 1, d)) === v;
 }
 export const dataBR = (d: DataCivil) => d.split('-').reverse().join('/');
+export const mesPorExtenso = (m: Mes) => `${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
 export const mesCurto = (m: Mes) => {
   const nome = MESES[Number(m.slice(5)) - 1];
   return `${nome[0].toUpperCase()}${nome.slice(1, 3)} ${m.slice(0, 4)}`;

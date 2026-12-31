@@ -1,17 +1,21 @@
 import { limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
 import { camposDaMovimentacao, efeitosNasContas, type DadosLancamento } from '../dominio/movimentacoes';
-import type { Conta, Movimentacao, TipoOperacao } from '../dominio/tipos';
+import type { Cartao, Conta, Movimentacao, TipoOperacao } from '../dominio/tipos';
 import { efeitoDevolver, modoDe } from '../dominio/cofrinho';
+import { cicloDaData, efeitosNasFaturas, type Ciclo } from '../dominio/faturas';
 import { colecao, comId, lista, refDe } from './caminhos';
 import { comConexao, ErroConhecido } from './erros';
+import { FATURA_PAGA, lerCartao, marcarCartaoEmUso, prepararFaturas } from './faturas';
 import { db } from './firebase';
 
-export interface Consulta { mes?: string; ateData?: string; limite?: number; saiuDe?: string; foiPara?: string }
+export interface Consulta { mes?: string; ateData?: string; limite?: number; saiuDe?: string; foiPara?: string; faturaId?: string; /** Deixa as parcelas de fora. */ semParcelas?: boolean }
 export function observarMovimentacoes(uid: string, c: Consulta, cb: (m: Movimentacao[]) => void, erro: (e: unknown) => void) {
   const filtros: QueryConstraint[] = [where('situacao', '==', 'ativa')];
   if (c.mes) filtros.push(where('competencia', '==', c.mes));
   if (c.saiuDe) filtros.push(where('contaId', '==', c.saiuDe));
   if (c.foiPara) filtros.push(where('contaDestinoId', '==', c.foiPara));
+  if (c.faturaId) filtros.push(where('faturaId', '==', c.faturaId));
+  if (c.semParcelas) filtros.push(where('parcelamentoId', '==', null));
   if (c.ateData) filtros.push(where('data', '<=', c.ateData));
   filtros.push(orderBy('data', 'desc'));
   if (c.limite) filtros.push(limit(c.limite));
@@ -26,17 +30,24 @@ export const observarMovimentacao = (uid: string, id: string, cb: (m: Movimentac
 type Documento = Omit<Movimentacao, 'id'>;
 
 /**
- * Grava movimentação, saldos e histórico numa transação só (RNF033). `operacaoId` identifica a
+ * Grava movimentação, saldos, faturas e histórico numa transação só (RNF033). Sem `dados`, exclui. `operacaoId` identifica a
  * tentativa: repetir a mesma, depois de uma queda de internet, não grava de novo (RNF029).
  */
-function gravar(uid: string, id: string, operacaoId: string, tipo: TipoOperacao, mudar: (antes: Documento | null) => Record<string, unknown>) {
+function gravar(uid: string, id: string, operacaoId: string, tipo: TipoOperacao, dados: DadosLancamento | null) {
   return comConexao(() => runTransaction(db, async t => {
     const ref = refDe(uid, 'movimentacoes', id);
     const antes = ((await t.get(ref)).data() as Documento | undefined) ?? null;
     if (antes?.operacaoId === operacaoId) return;
     if (tipo === 'criar_movimentacao' ? antes : antes?.situacao !== 'ativa') throw new ErroConhecido('Este lançamento não existe mais.');
 
-    const depois = { ...antes, ...mudar(antes) } as unknown as Documento;
+    const cartoes = new Map<string, Cartao>();
+    for (const c of new Set([dados?.cartaoId, antes?.cartaoId])) if (c) cartoes.set(c, await lerCartao(t, uid, c));
+    const cartao = dados?.cartaoId ? cartoes.get(dados.cartaoId)! : null;
+    if (cartao && !cartao.ativo && cartao.id !== antes?.cartaoId) throw new ErroConhecido('Este cartão está fora de uso. Escolha outro.');
+    const ciclo: Ciclo | null = cartao && cicloDaData(cartao, dados!.data);
+    const depois = { ...antes, ...(dados ? camposDaMovimentacao(dados, ciclo) : { situacao: 'excluida' }) } as unknown as Documento;
+    if ([antes, depois].some(m => m?.cartaoId && cartoes.get(m.cartaoId)!.faturasPagas.includes(m.faturaMes!))) throw new ErroConhecido(FATURA_PAGA);
+    const nasFaturas = efeitosNasFaturas(antes, depois);
     const efeitos = efeitosNasContas(antes as never, depois as never);
     // Movimento de cofrinho só é criado ou excluído; excluir desfaz o efeito.
     const modo = modoDe(depois as Movimentacao), idCofrinho = modo && (modo === 'tirar' ? depois.contaId : depois.contaDestinoId)!;
@@ -46,6 +57,10 @@ function gravar(uid: string, id: string, operacaoId: string, tipo: TipoOperacao,
     const refCategoria = depois.situacao === 'ativa' && depois.categoriaId ? refDe(uid, 'categorias', depois.categoriaId) : null;
     const [categoria, ...contas] = await Promise.all([refCategoria && t.get(refCategoria), ...idsContas.map(c => t.get(refDe(uid, 'contas', c)))]);
 
+    const gravarFaturas = await prepararFaturas(t, uid, nasFaturas, operacaoId, ciclo && cartao ? { [depois.faturaId!]: { cartaoId: cartao.id, ciclo } } : {});
+
+    gravarFaturas();
+    if (cartao) marcarCartaoEmUso(t, uid, cartao);
     contas.forEach((d, i) => {
       if (!d?.exists()) throw new ErroConhecido('Esta conta não existe mais. Escolha outra.');
       const c = d.data() as Conta, idConta = idsContas[i], mudanca: Record<string, unknown> = {};
@@ -64,19 +79,19 @@ function gravar(uid: string, id: string, operacaoId: string, tipo: TipoOperacao,
       if (!categoria.data().emUso) t.update(categoria.ref, { emUso: true, atualizadoEm: serverTimestamp() });
     }
     t.set(ref, { ...depois, operacaoId, criadoEm: antes?.criadoEm ?? serverTimestamp(), atualizadoEm: serverTimestamp() });
-    t.set(refDe(uid, 'operacoes', operacaoId), { tipo, alvoId: id, faturaMes: null, efeitosContas: efeitos, efeitosFaturas: {}, ...(devolver ? { efeitosDevolver: { [idCofrinho!]: devolver } } : {}), antes: antes ? { [id]: antes } : {}, criadoEm: serverTimestamp() });
+    t.set(refDe(uid, 'operacoes', operacaoId), { tipo, alvoId: id, faturaMes: null, efeitosContas: efeitos, efeitosFaturas: nasFaturas, ...(devolver ? { efeitosDevolver: { [idCofrinho!]: devolver } } : {}), antes: antes ? { [id]: antes } : {}, criadoEm: serverTimestamp() });
   }));
 }
 
 export const criarMovimentacao = (uid: string, id: string, operacaoId: string, d: DadosLancamento) =>
-  gravar(uid, id, operacaoId, 'criar_movimentacao', () => camposDaMovimentacao(d));
+  gravar(uid, id, operacaoId, 'criar_movimentacao', d);
 export const editarMovimentacao = (uid: string, id: string, operacaoId: string, d: DadosLancamento) =>
-  gravar(uid, id, operacaoId, 'editar_movimentacao', () => camposDaMovimentacao(d));
+  gravar(uid, id, operacaoId, 'editar_movimentacao', d);
 /** Exclusão lógica: some das telas e dos saldos, mas o registro continua guardado (RF012). */
 export const excluirMovimentacao = (uid: string, id: string, operacaoId: string) =>
-  gravar(uid, id, operacaoId, 'excluir_movimentacao', () => ({ situacao: 'excluida' }));
+  gravar(uid, id, operacaoId, 'excluir_movimentacao', null);
 
 export const dadosDaMovimentacao = (m: Movimentacao): DadosLancamento => ({
   tipo: m.tipo, descricao: m.descricao, valorCentavos: m.valorCentavos, data: m.data, status: m.status, categoriaId: m.categoriaId,
-  formaPagamento: m.formaPagamento === 'credito' ? null : m.formaPagamento, contaId: m.contaId ?? '', contaDestinoId: m.contaDestinoId,
+  formaPagamento: m.formaPagamento, cartaoId: m.cartaoId, contaId: m.contaId ?? '', contaDestinoId: m.contaDestinoId,
 });

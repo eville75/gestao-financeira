@@ -7,11 +7,14 @@ import { ProvedorDados } from './estado/dados';
 import { ProvedorRascunho } from './estado/rascunho';
 import { Redirecionar, useCaminho } from './estado/rotas';
 import { useSessao } from './estado/sessao';
-import { Ajustes, Cartoes, Pessoas, Privacidade } from './telas/Ajustes';
+import { Ajustes, Pessoas, Privacidade } from './telas/Ajustes';
+import { Cartoes, EditarCartao, MeusCartoes } from './telas/Cartoes';
 import { Categorias, EditarCategoria } from './telas/Categorias';
 import { Cofrinho, Cofrinhos } from './telas/Cofrinho';
+import { Compra, Parcelas } from './telas/Compra';
 import { Contas, EditarConta } from './telas/Contas';
 import { Entrar, Negado, PrimeiroAcesso } from './telas/Entrada';
+import { Fatura } from './telas/Fatura';
 import { esquecerFiltro, Historico } from './telas/Historico';
 import { Inicio } from './telas/Inicio';
 import { Lancamento, Salvo } from './telas/Lancamento';
@@ -19,7 +22,7 @@ import { Novo } from './telas/Novo';
 import { Ajuda, Atender } from './telas/Suporte';
 
 function Interna({ caminho, admin }: { caminho: string; admin: boolean }) {
-  const [, tela, id = '', acao = ''] = caminho.split('/');
+  const [, tela, id = '', acao = '', sub = ''] = caminho.split('/');
   switch (tela) {
     case '': return <Inicio />;
     case 'historico': return <Historico />;
@@ -27,7 +30,12 @@ function Interna({ caminho, admin }: { caminho: string; admin: boolean }) {
     case 'ajustes': return <Ajustes />;
     case 'novo': return /^[123]$/.test(id) ? <Novo passo={Number(id) as Passo} /> : <Redirecionar para="/" />;
     case 'salvo': return <Salvo />;
-    case 'lancamento': return <Lancamento id={id} />;
+    case 'lancamento': return <Lancamento key={id} id={id} acao={acao} />;
+    case 'meus-cartoes': return <MeusCartoes />;
+    case 'cartao': return <EditarCartao key={id} id={id} />;
+    case 'fatura': return <Fatura key={id + acao + sub} cartaoId={id} mes={acao} acao={sub} />;
+    case 'parcelas': return <Parcelas />;
+    case 'compra': return <Compra key={id + acao} id={id} acao={acao} />;
     case 'contas': return <Contas />;
     case 'conta': return <EditarConta key={id} id={id} />;
     case 'cofrinhos': return <Cofrinhos />;

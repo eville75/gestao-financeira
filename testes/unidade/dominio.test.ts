@@ -50,7 +50,7 @@ it('procura sem ligar para acento e maiúscula', () => {
 it('chave da categoria iguala nomes parecidos', () => { expect(chaveDaCategoria('despesa', ' Saúde & Bem-estar ')).toBe('despesa_saude-bem-estar'); expect(chaveDaCategoria('despesa', '!!!')).toBeNull(); });
 
 describe('formulário', () => {
-  const r: Rascunho = { id: 'm', operacaoId: 'o', original: null, tipo: 'despesa', valorCentavos: 100, categoriaId: 'mercado', descricao: 'Pão', descricaoAutomatica: '', formaPagamento: 'pix', contaId: 'a', contaDestinoId: '', quando: 'hoje', outraData: '', jaAconteceu: true };
+  const r: Rascunho = { id: 'm', operacaoId: 'o', original: null, tipo: 'despesa', valorCentavos: 100, categoriaId: 'mercado', descricao: 'Pão', descricaoAutomatica: '', formaPagamento: 'pix', contaId: 'a', contaDestinoId: '', quando: 'hoje', outraData: '', jaAconteceu: true, cartaoId: '', parcelas: 1, emAndamento: false, proximaParcela: 0, naFechada: false };
   it('aponta o que falta em cada passo', () => {
     expect(errosDoPasso({ ...r, valorCentavos: 0 }, '2026-12-31', 1)).toHaveProperty('valor'); expect(errosDoPasso({ ...r, descricao: ' ' }, '2026-12-31', 2)).toHaveProperty('descricao');
     expect(errosDoPasso({ ...r, tipo: 'transferencia', contaDestinoId: 'a' }, '2026-12-31', 2)).toHaveProperty('destino'); expect(errosDoPasso(r, '', 3)).toHaveProperty('quando'); expect(errosDoPasso(r, '2026-12-31', 3)).toEqual({});

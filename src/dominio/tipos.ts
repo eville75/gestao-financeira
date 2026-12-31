@@ -36,14 +36,17 @@ export interface Categoria extends Carimbos { id: string; nome: string; tipo: 'r
 export interface ChaveCategoria { categoriaId: string }
 
 /** usuarios/{uid}/cartoes/{cartaoId} */
-export interface Cartao extends Carimbos {
-  nome: string; instituicao: string; /** '#rrggbb' */ cor: string; diaFechamento: number; diaVencimento: number;
-  compraNoDiaDoFechamento: 'fatura_atual' | 'proxima_fatura';
+export interface DiasDoCartao { diaFechamento: number; diaVencimento: number; compraNoDiaDoFechamento: 'fatura_atual' | 'proxima_fatura' }
+export interface Cartao extends Carimbos, DiasDoCartao {
+  id: string;
+  nome: string; instituicao: string; /** '#rrggbb' */ cor: string;
+  /** Dias que valiam para as faturas que fecham até o mês `ate`, do mais antigo ao mais novo (RN09). */ anteriores?: (DiasDoCartao & { ate: Mes })[];
   contaPagamentoId: string; faturasPagas: Mes[]; ativo: boolean; emUso: boolean; operacaoId: string | null;
 }
 
 /** usuarios/{uid}/faturas/{cartaoId}_{mes do fechamento} */
 export interface Fatura extends Carimbos {
+  id: string;
   cartaoId: string; mes: Mes; inicioCiclo: DataCivil; fimCiclo: DataCivil;
   dataFechamento: DataCivil; dataVencimento: DataCivil; competencia: Mes;
   totalCentavos: Centavos; pagamentoId: string | null; operacaoId: string;
@@ -51,12 +54,14 @@ export interface Fatura extends Carimbos {
 
 /** usuarios/{uid}/pagamentosFatura/{pagamentoId} */
 export interface PagamentoFatura {
+  id: string;
   faturaId: string; cartaoId: string; contaId: string; valorCentavos: Centavos; data: DataCivil;
   situacao: 'efetivado' | 'estornado'; estornadoEm: Timestamp | null; operacaoId: string; criadoEm: Timestamp;
 }
 
 /** usuarios/{uid}/parcelamentos/{parcelamentoId} */
 export interface Parcelamento extends Carimbos {
+  id: string;
   descricao: string; valorTotalCentavos: Centavos; parcelasTotal: number; parcelaInicial: number;
   cartaoId: string; categoriaId: string; dataCompra: DataCivil;
   situacao: 'ativo' | 'cancelado' | 'excluido'; operacaoId: string;

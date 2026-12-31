@@ -1,33 +1,37 @@
-import { dataExiste, mesDe } from './datas';
+import { dataExiste, hoje, mesDe } from './datas';
+import { idDaFatura, type Ciclo } from './faturas';
 import type { Categoria, Centavos, Conta, DataCivil, FormaEmConta, ModoCofrinho, Movimentacao, TipoMovimentacao } from './tipos';
 
 export const NOME_TIPO: Record<TipoMovimentacao, string> = { despesa: 'Despesa', receita: 'Receita', transferencia: 'Transferência' };
 export const NOME_FORMA = { pix: 'Pix', debito: 'Débito', dinheiro: 'Dinheiro', boleto: 'Boleto', credito: 'Crédito' } as const;
-export const FORMAS_EM_CONTA: FormaEmConta[] = ['pix', 'debito', 'dinheiro', 'boleto'];
+export type Forma = FormaEmConta | 'credito';
+export const FORMAS: Forma[] = ['pix', 'debito', 'credito', 'dinheiro', 'boleto'];
 
 /** O que a pessoa informa. Os demais campos do documento são deduzidos daqui. */
 export interface DadosLancamento {
   tipo: TipoMovimentacao; descricao: string; valorCentavos: Centavos; data: DataCivil;
-  status: 'prevista' | 'efetivada'; categoriaId: string | null; formaPagamento: FormaEmConta | null;
-  contaId: string; contaDestinoId: string | null; cofrinho?: ModoCofrinho;
+  status: 'prevista' | 'efetivada'; categoriaId: string | null; formaPagamento: Forma | null;
+  /** Vazia em compra no crédito. */ contaId: string; /** Só em compra no crédito. */ cartaoId?: string | null;
+  contaDestinoId: string | null; cofrinho?: ModoCofrinho;
 }
 
-/** Campos do documento sem operação e carimbos, que são postos na gravação. */
-export function camposDaMovimentacao(d: DadosLancamento) {
+/** Campos do documento sem operação e carimbos, que são postos na gravação. `ciclo` é a fatura da compra no crédito. */
+export function camposDaMovimentacao(d: DadosLancamento, ciclo: Ciclo | null = null) {
+  const credito = ciclo && d.cartaoId ? { cartaoId: d.cartaoId, faturaId: idDaFatura(d.cartaoId, ciclo.mes), faturaMes: ciclo.mes } : null;
   const transferencia = d.tipo === 'transferencia';
   return {
     tipo: d.tipo,
     descricao: d.descricao.trim() || NOME_TIPO[d.tipo],
     valorCentavos: d.valorCentavos,
     data: d.data,
-    competencia: mesDe(d.data), // RN01: sem cartão, vale o mês da movimentação
+    competencia: ciclo?.competencia ?? mesDe(d.data), // RN01: no cartão, o mês do vencimento; sem cartão, o da movimentação
     status: d.status,
     situacao: 'ativa' as const,
     categoriaId: transferencia ? null : d.categoriaId,
     formaPagamento: d.tipo === 'despesa' ? d.formaPagamento : null,
-    contaId: d.contaId,
+    contaId: credito ? null : d.contaId,
     contaDestinoId: transferencia ? d.contaDestinoId : null,
-    cartaoId: null, faturaId: null, faturaMes: null,
+    cartaoId: null, faturaId: null, faturaMes: null, ...credito,
     parcelamentoId: null, parcelaNumero: null, parcelasTotal: null,
     ...(d.cofrinho ? { cofrinho: d.cofrinho } : {}),
   };
@@ -50,7 +54,7 @@ export function efeitosNasContas(antes: ParaEfeito | null, depois: ParaEfeito | 
 }
 
 /** RN06: dinheiro sai de conta em espécie; Pix, débito e boleto, de conta bancária. */
-export const contaServeParaForma = (conta: Pick<Conta, 'tipo'>, forma: FormaEmConta | null) =>
+export const contaServeParaForma = (conta: Pick<Conta, 'tipo'>, forma: Forma | null) =>
   forma === null || (conta.tipo === 'dinheiro') === (forma === 'dinheiro');
 
 /** Receitas, despesas e resultado do mês, só com o que foi efetivado (RF054 a RF056). */
@@ -81,14 +85,19 @@ export interface Rascunho {
   original: Movimentacao | null;
   tipo: TipoMovimentacao; valorCentavos: Centavos;
   categoriaId: string; descricao: string; descricaoAutomatica: string;
-  formaPagamento: FormaEmConta | ''; contaId: string; contaDestinoId: string;
+  formaPagamento: Forma | ''; contaId: string; contaDestinoId: string;
+  cartaoId: string; parcelas: number;
+  /** Compra que já estava em andamento: `proximaParcela` é a primeira que falta pagar, e cai na fatura aberta ou na que já fechou. */
+  emAndamento: boolean; proximaParcela: number; naFechada: boolean;
   quando: 'hoje' | 'ontem' | 'outra'; outraData: string; jaAconteceu: boolean;
 }
 
-export type CampoLancamento = 'valor' | 'categoria' | 'descricao' | 'conta' | 'destino' | 'forma' | 'quando';
+export type CampoLancamento = 'valor' | 'categoria' | 'descricao' | 'conta' | 'destino' | 'forma' | 'quando' | 'cartao' | 'parcela';
 export type Passo = 1 | 2 | 3;
 
-export function errosDoPasso(r: Rascunho, data: string, passo: Passo): Partial<Record<CampoLancamento, string>> {
+export const noCredito = (r: Pick<Rascunho, 'tipo' | 'formaPagamento'>) => r.tipo === 'despesa' && r.formaPagamento === 'credito';
+
+export function errosDoPasso(r: Rascunho, data: string, passo: Passo, ref = hoje()): Partial<Record<CampoLancamento, string>> {
   const transferencia = r.tipo === 'transferencia';
   if (passo === 1) return r.valorCentavos > 0 ? {} : { valor: 'Digite um valor para continuar.' };
   if (passo === 2) {
@@ -100,15 +109,19 @@ export function errosDoPasso(r: Rascunho, data: string, passo: Passo): Partial<R
     return r.descricao.trim() ? {} : { descricao: 'Escreva uma descrição curta.' };
   }
   if (r.tipo === 'despesa' && !r.formaPagamento) return { forma: 'Escolha como você pagou.' };
-  if (!transferencia && !r.contaId) return { conta: 'Escolha a conta.' };
+  if (noCredito(r)) {
+    if (!r.cartaoId) return { cartao: 'Escolha o cartão.' };
+    if (r.parcelas > 1 && r.emAndamento && !r.proximaParcela) return { parcela: 'Escolha a próxima parcela a pagar.' };
+    if (dataExiste(data) && data > ref) return { quando: 'Compra no cartão precisa ser de hoje ou de antes.' };
+  } else if (!transferencia && !r.contaId) return { conta: 'Escolha a conta.' };
   return dataExiste(data) ? {} : { quando: data ? 'Essa data não é válida.' : 'Escolha a data.' };
 }
 
 export const dadosDoRascunho = (r: Rascunho, data: DataCivil, hoje: DataCivil): DadosLancamento => ({
   tipo: r.tipo, descricao: r.descricao, valorCentavos: r.valorCentavos, data,
-  status: data > hoje || !r.jaAconteceu ? 'prevista' : 'efetivada',
+  status: !noCredito(r) && (data > hoje || !r.jaAconteceu) ? 'prevista' : 'efetivada',
   categoriaId: r.categoriaId || null, formaPagamento: r.formaPagamento || null,
-  contaId: r.contaId, contaDestinoId: r.contaDestinoId || null,
+  contaId: noCredito(r) ? '' : r.contaId, contaDestinoId: r.contaDestinoId || null, cartaoId: noCredito(r) ? r.cartaoId : null,
 });
 
 export const categoriasPara = (cats: Categoria[], tipo: TipoMovimentacao, atual?: string) =>

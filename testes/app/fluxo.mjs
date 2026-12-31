@@ -31,7 +31,8 @@ async function espera(p, nome, valor) {
   do { t = (await teste(p, nome).textContent()).replace(/\u00a0/g, ' '); if (t === valor) return; await p.waitForTimeout(60); } while (Date.now() < limite);
   assert.equal(t, valor);
 }
-const escolher = (p, nome) => p.getByRole('radio', { name: nome }).check({ force: true });
+// O menu fixo pode cobrir a opção: rola até o meio antes de tocar.
+const escolher = async (p, nome) => { const o = p.getByRole('radio', { name: nome }); await o.evaluate(e => e.scrollIntoView({ block: 'center' })); await o.check({ force: true }); };
 const teclar = async (p, teclas) => { for (const t of teclas) await botao(p, t, true).click(); };
 const continuar = p => botao(p, 'Continuar').click();
 async function conta(p, nome, tipo, saldo, negativo) {

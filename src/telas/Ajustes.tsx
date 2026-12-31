@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Botao, Carregando, Falhou, Icone, ItemMenu, Tela, TelaDeAba, Vazio } from '../componentes/base';
+import { Botao, Carregando, Falhou, Icone, ItemMenu, Tela, TelaDeAba } from '../componentes/base';
 import { Campo, Escolha } from '../componentes/campos';
 import { LinhaInstalar } from '../componentes/Instalar';
 import type { Autorizado } from '../dominio/tipos';
 import { useAvisos } from '../estado/avisos';
 import { useRascunho } from '../estado/rascunho';
-import { ir, irInicio } from '../estado/rotas';
+import { ir } from '../estado/rotas';
 import { useDentro } from '../estado/sessao';
 import { mudarTema, useTema, type Tema } from '../estado/tema';
 import { mensagemDeErro, tipoDeFalha, type Falha } from '../servicos/erros';
@@ -24,6 +24,7 @@ export function Ajustes() {
     <div className="card quem"><span className="ava" aria-hidden="true">{perfil.nome[0]?.toUpperCase()}</span><div><b>{perfil.nome}</b><p className="sm mut quebra">{perfil.email}</p></div></div>
     <div className="rows">
       <ItemMenu para="/contas" icone="landmark" titulo="Contas" texto="Bancos e dinheiro em espécie" />
+      <ItemMenu para="/meus-cartoes" icone="credit-card" titulo="Cartões" texto="Datas e conta de pagamento" />
       <ItemMenu para="/cofrinhos" icone="piggy-bank" titulo="Cofrinho" texto="Dinheiro guardado, fora do saldo" />
       <ItemMenu para="/categorias" icone="shapes" titulo="Categorias" texto="Para organizar os gastos" /></div>
     {admin && <><h2 className="day">Só para o administrador</h2><div className="rows">
@@ -39,9 +40,6 @@ export function Ajustes() {
     <div className="depois"><Botao estilo="red" icone="log-out" onClick={() => perguntar({ titulo: 'Sair da conta?', texto: <p>Para voltar, basta entrar com o Google de novo.</p>, sim: 'Sair', acao: async () => { limpar(); setSalvo(null); await sair(); } })}>Sair da conta</Botao></div>
   </TelaDeAba>;
 }
-
-export const Cartoes = () => <TelaDeAba titulo="Cartões"><Vazio icone="credit-card" titulo="Os cartões ainda vão chegar">
-  <p className="mut espaco">Faturas e compras parceladas entram na próxima etapa do aplicativo.</p><Botao estilo="sec2" onClick={() => irInicio()}>Ir para o início</Botao></Vazio></TelaDeAba>;
 
 export const Privacidade = () => <Tela titulo="Privacidade" reserva="/ajustes"><AvisoPrivacidade />
   <div className="depois"><Botao estilo="sec2" icone="key-round" onClick={() => ir('/ajuda')}>Abrir ajuda técnica</Botao></div></Tela>;

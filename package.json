@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:regras": "firebase emulators:exec --only firestore --project demo-gestao \"node --test testes/regras/*.test.mjs\"",
     "test:app": "vite build --mode emulador --outDir dist-emulador && firebase emulators:exec --only auth,firestore --project demo-gestao \"node testes/app/fluxo.mjs\"",
+    "test:cartoes": "vite build --mode emulador --outDir dist-emulador && firebase emulators:exec --only auth,firestore --project demo-gestao \"node testes/app/cartoes.mjs\"",
     "publicar": "npm run build && firebase deploy --only firestore,hosting"
   },
   "dependencies": {
