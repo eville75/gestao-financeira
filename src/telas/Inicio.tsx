@@ -7,6 +7,7 @@ import { useDados, useMovimentacoes } from '../estado/dados';
 import { useRascunho } from '../estado/rascunho';
 import { ir } from '../estado/rotas';
 import { LinhaCofrinho } from './Cofrinho';
+import { SemBanco } from './Entrada';
 import { useDentro } from '../estado/sessao';
 import { consultasDoInicio } from '../servicos/adiantar';
 
@@ -59,5 +60,6 @@ export function Inicio() {
       {falhaMovs ? <Falhou tipo={falhaMovs} /> : !recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(m => <LinhaMov key={m.id} m={m} />)}</div>
         : <Info icone="list"><p>O que você registrar aparece aqui.</p></Info>}</section>
     </div>
+    <SemBanco />
   </div></main>;
 }

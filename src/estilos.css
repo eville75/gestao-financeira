@@ -105,6 +105,8 @@ button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit}
 .row>span:last-child:not(.num,.tag,:nth-child(3)){grid-column:2/-1}
 .sem-internet{position:absolute;inset:auto 12px calc(104px + env(safe-area-inset-bottom,0px));z-index:4;display:flex;gap:10px;align-items:center;justify-content:center;background:var(--corbg);color:var(--stp);border:1px solid var(--cor);border-radius:16px;padding:10px 14px;font-weight:600;font-size:15px}
 @media(max-width:350px){.hero{padding-inline:16px}.hero .cta{font-size:16px}#nav button{font-size:12px}}
+/* aviso de que nada vem do banco */
+.sem-banco{margin:26px auto 0;max-width:46ch;text-align:center;font-size:14px;line-height:1.35;color:var(--mut);text-wrap:balance}.log .sem-banco{margin-top:0}
 /* cofrinho */
 .amt strong.comprido{font-size:clamp(34px,11vw,52px)}
 .devolver .quanto{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.2}.row .tag{font-weight:700}
@@ -138,6 +140,9 @@ button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit}
 .body{scrollbar-width:thin;scrollbar-color:var(--off) transparent}.body::-webkit-scrollbar{display:block;width:10px}
 .cta:not(:disabled):hover{filter:brightness(1.1)}button.row:hover b,.lnk:hover,.go:hover{text-decoration:underline;text-underline-offset:3px}.key:hover,.rnd:hover,.casa:hover,.duo>button:hover{background:var(--sky)}.pk:hover>span{border-color:var(--blue)}#nav button:not(.plus):hover{color:var(--ink)}
 }
+/* entrada em celular pequeno ou deitado */
+@media(max-width:699px) and (max-height:600px){.log{justify-content:center}.log .art{display:none}}
+@media(min-width:700px) and (max-height:450px){.log h1{font-size:28px;margin-bottom:6px}.log .txt{padding-bottom:6px}.log .foot{gap:2px;padding-bottom:12px}}
 /* troca de telas: ver src/estado/rotas.tsx */
 #nav{view-transition-name:menu}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.34s;animation-timing-function:var(--ease);mix-blend-mode:normal}

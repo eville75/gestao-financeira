@@ -44,7 +44,7 @@ const passo = async (nome, f) => { const t = Date.now(); try { await f(); consol
 try {
   let chefe, ana;
   await passo('quem não está na lista é barrado, também por endereço direto', async () => {
-    const p = await abrir('intruso@gmail.com'); await titulo(p, /Saiba para onde/); await foto(p, '01-entrada'); await entrar(p);
+    const p = await abrir('intruso@gmail.com'); await titulo(p, /Saiba para onde/); await p.getByText('não acessa nenhum dado bancário').waitFor(); await foto(p, '01-entrada'); await entrar(p);
     await p.getByText('ainda não tem permissão').waitFor(); await p.goto(`${URL_APP}/contas`); await p.getByText('ainda não tem permissão').waitFor(); await p.context().close();
   });
   await passo('primeiro acesso mostra a privacidade e prepara as categorias', async () => {
@@ -95,7 +95,7 @@ try {
     await botao(chefe, 'Novo lançamento', true).click(); await escolher(chefe, 'Transferir'); await teclar(chefe, ['1', '00', '00']); await continuar(chefe);
     await chefe.getByRole('group', { name: 'Sai de' }).getByRole('radio', { name: /Conta corrente/ }).check({ force: true }); await chefe.getByRole('group', { name: 'Vai para' }).getByRole('radio', { name: /Carteira/ }).check({ force: true });
     await continuar(chefe); await botao(chefe, 'Salvar R$').click(); await titulo(chefe, 'Transferência registrada'); await chefe.getByText('230,00').waitFor(); await botao(chefe, 'Ir para o início').click();
-    await espera(chefe, 'saldo', 'R$ 5.580,00'); await espera(chefe, 'saiu', 'R$ 150,00'); await chefe.waitForTimeout(300); await foto(chefe, '10-inicio');
+    await espera(chefe, 'saldo', 'R$ 5.580,00'); await espera(chefe, 'saiu', 'R$ 150,00'); await chefe.getByText('não acessa nenhum dado bancário').scrollIntoViewIfNeeded(); await foto(chefe, '34-aviso-inicio'); await chefe.waitForTimeout(300); await foto(chefe, '10-inicio');
   });
   await passo('pesquisa e filtros', async () => {
     await botao(chefe, 'Histórico').click(); await chefe.getByLabel('Procurar lançamento').fill('farmacia'); await chefe.waitForTimeout(200); assert.equal(await chefe.locator('.rows .row').count(), 1);
@@ -161,7 +161,7 @@ try {
     await chefe.goto(`${URL_APP}/pessoas`); await botao(chefe, 'Remover ana@gmail.com').click(); await botao(chefe, 'Remover', true).click(); await ana.getByText('ainda não tem permissão').waitFor();
   });
   await passo('animação entre telas e tela pequena, sem erro nem rolagem lateral', async () => {
-    const p = await abrir('chefe@gmail.com', 'Pixel 7', { reducedMotion: 'no-preference', viewport: { width: 320, height: 568 } }); await entrar(p); await teste(p, 'saldo').waitFor(); await foto(p, '17-pequena');
+    const p = await abrir('chefe@gmail.com', 'Pixel 7', { reducedMotion: 'no-preference', viewport: { width: 320, height: 568 } }); await titulo(p, /Saiba para onde/); await foto(p, '35-pequena-entrada'); await entrar(p); await teste(p, 'saldo').waitFor(); await foto(p, '17-pequena');
     for (const r of ['Histórico', 'Cartões', 'Ajustes']) { await botao(p, r, true).first().click(); await titulo(p, r); await p.waitForTimeout(400); }
     await botao(p, 'Voltar ao início').click(); await p.waitForTimeout(450); await botao(p, 'Novo lançamento', true).click(); await p.waitForTimeout(450); await foto(p, '18-pequena-valor');
     assert(await p.evaluate(() => [...document.querySelectorAll('.body')].every(e => e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth));

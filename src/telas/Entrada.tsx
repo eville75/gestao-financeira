@@ -43,6 +43,7 @@ export function Entrar({ erroInicial }: { erroInicial: string }) {
         <ol className="steps">{COMO_ENTRAR.map(([t, x], i) => <li key={t}><span className="nst">{i + 1}</span><span><b>{t}</b><span className="mut">{x}</span></span></li>)}</ol>
         <Info icone="circle-help"><p><b>Não conseguiu entrar?</b> Peça para quem lhe indicou o aplicativo liberar o seu e-mail.</p></Info></>)}>Primeira vez? Veja como entrar</Botao>
       <BotaoInstalar />
+      <SemBanco />
     </div>
   </main>;
 }
@@ -73,7 +74,11 @@ export function PrimeiroAcesso({ usuario }: { usuario: User }) {
   </main>;
 }
 
+/** Deixa claro que nada vem do banco. */
+export const SemBanco = () => <p className="sem-banco">Este aplicativo não acessa nenhum dado bancário. Os valores são só os que você informa, para registro e para saber onde está gastando mais.</p>;
+
 const PRIVACIDADE = [
+  ['landmark', 'Nenhum dado bancário é acessado', 'Os valores são só os que você informa, para registro e para saber onde está gastando mais.'],
   ['users', 'No aplicativo, só você vê seu dinheiro', 'As outras pessoas não veem seus lançamentos.'],
   ['shield-check', 'O administrador também não vê', 'Ele só libera quem pode entrar no aplicativo.'],
   ['key-round', 'Ajuda técnica só com seu código', 'Sem o código que você gera, o desenvolvedor não abre seus dados no aplicativo.'],
