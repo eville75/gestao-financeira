@@ -7,7 +7,6 @@ import { useDados, useMovimentacoes } from '../estado/dados';
 import { useRascunho } from '../estado/rascunho';
 import { ir } from '../estado/rotas';
 import { LinhaCofrinho } from './Cofrinho';
-import { SemBanco } from './Entrada';
 import { useDentro } from '../estado/sessao';
 import { consultasDoInicio } from '../servicos/adiantar';
 
@@ -36,6 +35,7 @@ export function Inicio() {
       <button type="button" className="rnd tap" aria-label={oculto ? 'Mostrar valores' : 'Esconder valores'} onClick={alternarOculto}><Icone nome={oculto ? 'eye-off' : 'eye'} /></button></div>
 
     <div className="colunas"><div>
+    <p className="info aviso-banco"><Icone nome="shield-check" /><span><b>Nenhum dado bancário é acessado.</b> Aqui só entra o que você informa, para registro e para saber onde está gastando mais.</span></p>
     {contas.length === 0
       ? <section className="hero"><h2>Comece pela sua conta</h2><p className="espaco">Diga onde está o seu dinheiro hoje: no banco, na carteira ou nos dois.</p><Botao icone="plus" onClick={() => ir('/conta/nova')}>Adicionar minha conta</Botao></section>
       : <section className="hero"><p>Você tem hoje</p><p className="big num" data-teste="saldo"><Valor centavos={total} /></p>
@@ -60,6 +60,5 @@ export function Inicio() {
       {falhaMovs ? <Falhou tipo={falhaMovs} /> : !recentes.lista ? <Carregando /> : recentes.lista.length ? <div className="rows">{recentes.lista.map(m => <LinhaMov key={m.id} m={m} />)}</div>
         : <Info icone="list"><p>O que você registrar aparece aqui.</p></Info>}</section>
     </div>
-    <SemBanco />
   </div></main>;
 }

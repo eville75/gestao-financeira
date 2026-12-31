@@ -95,7 +95,7 @@ try {
     await botao(chefe, 'Novo lançamento', true).click(); await escolher(chefe, 'Transferir'); await teclar(chefe, ['1', '00', '00']); await continuar(chefe);
     await chefe.getByRole('group', { name: 'Sai de' }).getByRole('radio', { name: /Conta corrente/ }).check({ force: true }); await chefe.getByRole('group', { name: 'Vai para' }).getByRole('radio', { name: /Carteira/ }).check({ force: true });
     await continuar(chefe); await botao(chefe, 'Salvar R$').click(); await titulo(chefe, 'Transferência registrada'); await chefe.getByText('230,00').waitFor(); await botao(chefe, 'Ir para o início').click();
-    await espera(chefe, 'saldo', 'R$ 5.580,00'); await espera(chefe, 'saiu', 'R$ 150,00'); await chefe.getByText('não acessa nenhum dado bancário').scrollIntoViewIfNeeded(); await foto(chefe, '34-aviso-inicio'); await chefe.waitForTimeout(300); await foto(chefe, '10-inicio');
+    await espera(chefe, 'saldo', 'R$ 5.580,00'); await espera(chefe, 'saiu', 'R$ 150,00'); await chefe.getByText('Nenhum dado bancário é acessado').waitFor(); await foto(chefe, '34-aviso-inicio'); await chefe.waitForTimeout(300); await foto(chefe, '10-inicio');
   });
   await passo('pesquisa e filtros', async () => {
     await botao(chefe, 'Histórico').click(); await chefe.getByLabel('Procurar lançamento').fill('farmacia'); await chefe.waitForTimeout(200); assert.equal(await chefe.locator('.rows .row').count(), 1);
@@ -106,7 +106,7 @@ try {
     await espera(chefe, 'saldo', 'R$ 5.630,00'); assert.equal(await chefe.locator('.row', { hasText: 'Farmácia' }).count(), 0);
   });
   await passo('categoria repetida é recusada; em uso não é excluída', async () => {
-    await botao(chefe, 'Ajustes').click(); await foto(chefe, '12-ajustes'); await botao(chefe, /Categorias/).click(); await botao(chefe, 'Adicionar categoria').click(); await chefe.getByLabel('Nome da categoria').fill('saude'); await escolher(chefe, 'Despesas'); await botao(chefe, 'Salvar').click();
+    await botao(chefe, 'Ajustes').click(); await botao(chefe, /Adicionar pessoas/).waitFor(); await foto(chefe, '12-ajustes'); await botao(chefe, /Categorias/).click(); await botao(chefe, 'Adicionar categoria').click(); await chefe.getByLabel('Nome da categoria').fill('saude'); await escolher(chefe, 'Despesas'); await botao(chefe, 'Salvar').click();
     await chefe.getByText('Já existe uma categoria').waitFor(); await chefe.getByLabel('Nome da categoria').fill('Viagem'); await botao(chefe, 'Salvar').click(); await botao(chefe, 'Viagem').click(); await botao(chefe, 'Excluir categoria').click(); await botao(chefe, 'Excluir', true).click();
     await titulo(chefe, 'Categorias'); await botao(chefe, 'Moradia').click(); await chefe.getByLabel('Nome da categoria').fill('Casa'); await botao(chefe, 'Salvar').click(); await botao(chefe, 'Casa', true).click();
     await botao(chefe, 'Parar de usar').click(); await chefe.getByRole('dialog').getByRole('button', { name: 'Parar de usar' }).click(); await botao(chefe, 'Voltar a usar').click(); await botao(chefe, 'Parar de usar').waitFor();
