@@ -98,7 +98,7 @@ function Atendendo({ a, adminUid, fim }: { a: Atendimento; adminUid: string; fim
     <div className="only"><Icone nome="eye" /><span className="cresce">Somente leitura</span><span className="num">{falta(a.expiraEm, agora)}</span></div>
     <Erro texto={erro} />
     {!dados ? !erro && <Carregando /> : <>
-      <h2 className="day">Contas</h2><div className="rows">{dados.contas.map(c => <div className="row" key={c.id}><Ponto icone={iconeConta(c)} /><span><b>{c.nome}</b><small>Saldo inicial {reais(c.saldoInicialCentavos)}</small></span><span className="num">{reais(c.saldoAtualCentavos)}</span></div>)}</div>
+      <h2 className="day">Contas</h2><div className="rows">{dados.contas.map(c => <div className="row" key={c.id}><Ponto icone={iconeConta(c)} /><span><b>{c.nome}</b><small>Saldo inicial {reais(c.saldoInicialCentavos)}{!!c.aDevolverCentavos && `. Falta devolver ${reais(c.aDevolverCentavos)}`}</small></span><span className="num">{reais(c.saldoAtualCentavos)}</span></div>)}</div>
       <h2 className="day">Últimos lançamentos</h2>{dados.movimentacoes.length ? <div className="rows">{dados.movimentacoes.map(m => <div className="row" key={m.id}><IconeMov m={m} /><span><b>{m.descricao}</b><small>{dataBR(m.data)}{m.status === 'prevista' && ', prevista'}</small></span><span className="num">{reais(m.valorCentavos)}</span></div>)}</div> : <p className="mut">Nenhum lançamento.</p>}</>}
   </Tela>;
 }

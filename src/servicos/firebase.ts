@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -14,7 +14,17 @@ const config = usandoEmulador
 export const configurado = Boolean(config.apiKey && config.projectId);
 
 const app = initializeApp(configurado ? config : { apiKey: 'ausente', projectId: 'ausente' });
-export const auth = getAuth(app);
+/**
+ * Marca deste aparelho: alguém já entrou aqui e não saiu. Sem a marca, o Firebase carrega logo a janela do
+ * Google, para ela abrir no primeiro toque. Com a marca isso é pulado: no celular custava segundos a cada abertura.
+ */
+const MARCA = 'gf-entrou';
+export const jaEntrou = localStorage.getItem(MARCA) === '1';
+export const marcarEntrada = (entrou: boolean) => entrou ? localStorage.setItem(MARCA, '1') : localStorage.removeItem(MARCA);
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: jaEntrou ? undefined : browserPopupRedirectResolver,
+});
 // Sem cache em disco: em aparelho compartilhado, nada fica guardado depois de sair.
 export const db = getFirestore(app);
 auth.languageCode = 'pt-BR';

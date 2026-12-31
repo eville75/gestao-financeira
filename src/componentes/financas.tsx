@@ -11,19 +11,22 @@ const DAS_CATEGORIAS: Record<string, NomeIcone> = {
   lazer: 'ticket', 'outras-despesas': 'shapes', salario: 'briefcase', aposentadoria: 'umbrella', vendas: 'tag', 'outras-receitas': 'circle-plus',
 };
 export const iconeCategoria = (id: string | null): NomeIcone => DAS_CATEGORIAS[id ?? ''] ?? 'tag';
-export const iconeConta = (c: Pick<Conta, 'tipo' | 'nome'>): NomeIcone => c.tipo === 'dinheiro' ? 'wallet' : /poup/i.test(c.nome) ? 'piggy-bank' : 'landmark';
+export const iconeConta = (c: Pick<Conta, 'tipo' | 'nome'>): NomeIcone => c.tipo === 'cofrinho' ? 'piggy-bank' : c.tipo === 'dinheiro' ? 'wallet' : /poup/i.test(c.nome) ? 'piggy-bank' : 'landmark';
 
 export const IconeMov = ({ m }: { m: Movimentacao }) => m.tipo === 'transferencia'
-  ? <Ponto icone="arrow-left-right" /> : <Ponto icone={iconeCategoria(m.categoriaId)} cor={m.tipo === 'receita' ? 'in' : ''} />;
+  ? <Ponto icone={m.cofrinho ? 'piggy-bank' : 'arrow-left-right'} /> : <Ponto icone={iconeCategoria(m.categoriaId)} cor={m.tipo === 'receita' ? 'in' : ''} />;
 
 /** Valor que respeita o botão de esconder. */
 export function Valor({ centavos }: { centavos: number }) {
-  const { oculto } = useDados();
-  return <>{oculto ? 'R$ ••••' : reais(centavos)}</>;
+  return <>{useTextoValor()(centavos)}</>;
 }
+export const useTextoValor = () => {
+  const { oculto } = useDados();
+  return (centavos: number) => oculto ? 'R$ ••••' : reais(centavos);
+};
 export const useNomeConta = () => {
-  const { contas } = useDados();
-  return (id: string | null) => contas.find(c => c.id === id)?.nome ?? 'Conta';
+  const { contas, cofrinhos } = useDados();
+  return (id: string | null) => [...contas, ...cofrinhos].find(c => c.id === id)?.nome ?? 'Conta';
 };
 
 export function LinhaMov({ m }: { m: Movimentacao }) {

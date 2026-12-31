@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Botao, Icone, Info } from '../componentes/base';
 import { Campo, Chave, Erro, Escolha, Grupo, type Opcao } from '../componentes/campos';
-import { iconeCategoria, iconeConta } from '../componentes/financas';
+import { iconeCategoria, iconeConta, useTextoValor } from '../componentes/financas';
 import type { NomeIcone } from '../componentes/icones';
 import { digitar, reais } from '../dominio/dinheiro';
 import { categoriasPara, contaServeParaForma, dadosDoRascunho, errosDoPasso, FORMAS_EM_CONTA, NOME_FORMA, type Passo, type Rascunho } from '../dominio/movimentacoes';
@@ -27,6 +27,7 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
   const { uid, contas, categorias, hoje } = useDados();
   const { base, mudar, limpar, setSalvo } = useRascunho();
   const { perguntar } = useAvisos();
+  const textoValor = useTextoValor();
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState('');
 
@@ -40,6 +41,7 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
     const tecla = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
       if (/^\d$/.test(e.key)) mudar({ valorCentavos: digitar(r.valorCentavos, e.key) });
+      if (e.key === 'Enter' && r.valorCentavos && !(e.target as HTMLElement).closest('button')) ir('/novo/2');
       if (e.key === 'Backspace') mudar({ valorCentavos: digitar(r.valorCentavos, 'apagar') });
     };
     addEventListener('keydown', tecla);
@@ -67,7 +69,7 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
 
   const contasPara = (jaEstava: string): Opcao[] => contas
     .filter(c => (c.ativa || c.id === jaEstava) && (r.tipo !== 'despesa' || contaServeParaForma(c, r.formaPagamento || null)))
-    .map(c => ({ id: c.id, nome: c.nome, detalhe: reais(c.saldoAtualCentavos), icone: iconeConta(c) }));
+    .map(c => ({ id: c.id, nome: c.nome, detalhe: textoValor(c.saldoAtualCentavos), icone: iconeConta(c) }));
 
   function escolherForma(forma: FormaEmConta) {
     const servem = contas.filter(c => c.ativa && contaServeParaForma(c, forma));
@@ -85,7 +87,7 @@ function Formulario({ r, passo }: { r: Rascunho; passo: Passo }) {
       {!r.original && <Escolha nome="tipo" rotulo="Tipo" estilo="seg" valor={r.tipo} opcoes={[{ id: 'despesa', nome: 'Despesa' }, { id: 'receita', nome: 'Receita' }, { id: 'transferencia', nome: 'Transferir' }]}
         aoMudar={t => mudar({ tipo: t as TipoMovimentacao, categoriaId: '', contaId: '', contaDestinoId: '', formaPagamento: '', ...(r.descricao === r.descricaoAutomatica ? { descricao: '', descricaoAutomatica: '' } : {}) })} />}
       <div className="amt"><p className="mut">{PERGUNTA_VALOR[r.tipo]}</p>
-        <strong className={`num ${!r.valorCentavos ? 'zero' : r.tipo === 'despesa' ? 'out' : r.tipo === 'receita' ? 'in' : ''}`} aria-live="polite" data-teste="valor">{reais(r.valorCentavos)}</strong></div>
+        <strong className={`num ${r.valorCentavos >= 1e7 ? 'comprido' : ''} ${!r.valorCentavos ? 'zero' : r.tipo === 'despesa' ? 'out' : r.tipo === 'receita' ? 'in' : ''}`} aria-live="polite" data-teste="valor">{reais(r.valorCentavos)}</strong></div>
       <div className="keys">{TECLAS.map(t => <button type="button" key={t} className={`key ${t === 'apagar' ? 'alt' : ''}`} aria-label={t === 'apagar' ? 'Apagar' : undefined}
         onClick={() => mudar({ valorCentavos: digitar(r.valorCentavos, t) })}>{t === 'apagar' ? <Icone nome="delete" /> : t}</button>)}</div></>;
   } else if (passo === 2 && r.tipo === 'transferencia') {

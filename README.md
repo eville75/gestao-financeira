@@ -6,6 +6,7 @@ Sistema de controle financeiro pessoal, feito para o celular. Até cinco pessoas
 
 - Entrada com conta Google, só para e-mails autorizados pelo administrador.
 - Contas bancárias e dinheiro em espécie, com saldo inicial e saldo atual.
+- Cofrinho: dinheiro guardado fora do saldo e das receitas, com controle do que foi tirado e falta devolver.
 - Categorias de receitas e despesas.
 - Receitas, despesas (Pix, débito, dinheiro e boleto) e transferências, previstas ou efetivadas.
 - Histórico com pesquisa e filtros, edição, exclusão e desfazer.

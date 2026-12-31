@@ -7,7 +7,7 @@ import { tipoDeFalha, type Falha } from '../servicos/erros';
 import { observarMovimentacoes, type Consulta } from '../servicos/movimentacoes';
 import { useDentro } from './sessao';
 
-interface Dados { uid: string; contas: Conta[]; categorias: Categoria[]; pronto: boolean; falha: Falha | null; hoje: string; oculto: boolean; alternarOculto(): void }
+interface Dados { uid: string; /** Banco e dinheiro, sem os cofrinhos. */ contas: Conta[]; cofrinhos: Conta[]; categorias: Categoria[]; pronto: boolean; falha: Falha | null; hoje: string; oculto: boolean; alternarOculto(): void }
 const Contexto = createContext<Dados | null>(null);
 export const useDados = () => useContext(Contexto)!;
 
@@ -38,7 +38,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   }, []);
 
   const valor = useMemo<Dados>(() => ({
-    uid, contas: contas ?? [], categorias: categorias ?? [], pronto: Boolean(contas && categorias), falha, hoje: dia, oculto,
+    uid, contas: contas?.filter(c => c.tipo !== 'cofrinho') ?? [], cofrinhos: contas?.filter(c => c.tipo === 'cofrinho') ?? [], categorias: categorias ?? [], pronto: Boolean(contas && categorias), falha, hoje: dia, oculto,
     alternarOculto: () => setOculto(o => { localStorage.setItem('gf-oculto', o ? '0' : '1'); return !o; }),
   }), [uid, contas, categorias, falha, dia, oculto]);
   return <Contexto value={valor}>{children}</Contexto>;
@@ -49,14 +49,14 @@ const REPETIR_EM = 15_000;
 /** Última resposta de cada consulta, para a tela aparecer cheia ao voltar para ela. */
 const lembradas = new Map<string, Movimentacao[]>();
 
-export function useMovimentacoes({ mes, ateData, limite }: Consulta) {
+export function useMovimentacoes({ mes, ateData, limite, saiuDe, foiPara }: Consulta) {
   const { uid } = useDados();
-  const chave = [uid, mes, ateData, limite].join('|');
+  const chave = [uid, mes, ateData, limite, saiuDe, foiPara].join('|');
   const [resposta, setResposta] = useState<{ chave: string; lista?: Movimentacao[]; falha?: Falha }>({ chave });
   useEffect(() => {
     let parar = () => {}, espera: ReturnType<typeof setTimeout> | undefined;
     const ouvir = () => {
-      parar = observarMovimentacoes(uid, { mes, ateData, limite },
+      parar = observarMovimentacoes(uid, { mes, ateData, limite, saiuDe, foiPara },
         lista => { lembradas.set(chave, lista); setResposta({ chave, lista }); },
         e => {
           const falha = tipoDeFalha(e);
@@ -66,7 +66,7 @@ export function useMovimentacoes({ mes, ateData, limite }: Consulta) {
     };
     ouvir();
     return () => { parar(); clearTimeout(espera); };
-  }, [uid, chave, mes, ateData, limite]);
+  }, [uid, chave, mes, ateData, limite, saiuDe, foiPara]);
   const atual: typeof resposta = resposta.chave === chave ? resposta : { chave };
   const lista = atual.lista ?? lembradas.get(chave);
   return { lista, falha: lista ? null : atual.falha ?? null };

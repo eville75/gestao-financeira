@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Botao, Carregando, Detalhes, Falhou, Icone, Tela, Vazio } from '../componentes/base';
 import { IconeMov, useNomeConta, Valor } from '../componentes/financas';
 import { dataBR, diaPorExtenso } from '../dominio/datas';
+import { NOME_MODO, modoDe } from '../dominio/cofrinho';
 import { reais } from '../dominio/dinheiro';
 import { NOME_FORMA, NOME_TIPO } from '../dominio/movimentacoes';
 import type { Movimentacao } from '../dominio/tipos';
@@ -26,6 +27,7 @@ export function Lancamento({ id }: { id: string }) {
   if (falha || m === undefined) return <Tela titulo="Lançamento">{falha ? <Falhou tipo={falha} /> : <Carregando />}</Tela>;
   if (!m || m.situacao !== 'ativa') return <Tela titulo="Lançamento"><Vazio icone="search" titulo="Este lançamento não existe mais" /></Tela>;
 
+  const modo = modoDe(m);
   const confirmar = () => {
     const operacaoId = novoId();
     perguntar({ titulo: 'Confirmar?', texto: <p>{m.descricao}, {reais(m.valorCentavos)}. O saldo da conta vai mudar agora{m.data > hoje ? ' e a data passa a ser hoje' : ''}.</p>, sim: 'Confirmar',
@@ -33,13 +35,14 @@ export function Lancamento({ id }: { id: string }) {
   };
   const excluir = () => {
     const operacaoId = novoId();
-    perguntar({ titulo: 'Excluir este lançamento?', texto: <p>{m.descricao}, {reais(m.valorCentavos)}.{m.status === 'efetivada' && ' O saldo volta a ser o de antes.'}</p>, sim: 'Excluir', nao: 'Não excluir', perigo: true,
+    perguntar({ titulo: 'Excluir este lançamento?', texto: <p>{m.descricao}, {reais(m.valorCentavos)}.{m.status === 'efetivada' && (modo && modo !== 'guardar' ? ' O saldo e o que falta devolver voltam a ser os de antes.' : ' O saldo volta a ser o de antes.')}</p>, sim: 'Excluir', nao: 'Não excluir', perigo: true,
       acao: async () => { await excluirMovimentacao(uid, id, operacaoId); voltar(); avisar('Lançamento excluído.'); } });
   };
-  return <Tela titulo={NOME_TIPO[m.tipo]}>
+  return <Tela titulo={modo ? 'Cofrinho' : NOME_TIPO[m.tipo]}>
     <div className="ttl"><IconeMov m={m} /><p>{m.descricao}</p><strong className={`num ${m.tipo === 'receita' ? 'in' : ''}`}><Valor centavos={m.valorCentavos} /></strong>{m.status === 'prevista' && <span className="tag warn">Prevista</span>}</div>
     <div className="card fino"><Detalhes itens={[
       ['Data', dataBR(m.data)],
+      modo && ['Movimento', NOME_MODO[modo]],
       m.categoriaId !== null && ['Categoria', categorias.find(c => c.id === m.categoriaId)?.nome],
       m.formaPagamento && ['Pagamento', NOME_FORMA[m.formaPagamento]],
       [m.tipo === 'transferencia' ? 'Saiu de' : 'Conta', nomeConta(m.contaId)],
@@ -48,7 +51,7 @@ export function Lancamento({ id }: { id: string }) {
     ]} /></div>
     <div className="stack depois">
       {m.status === 'prevista' && <Botao icone="check" onClick={confirmar}>{JA[m.tipo]}</Botao>}
-      <Botao estilo="sec2" icone="pencil" onClick={() => editar(m)}>Editar</Botao>
+      {modo ? <p className="mut centro-texto">Para corrigir, exclua e registre de novo.</p> : <Botao estilo="sec2" icone="pencil" onClick={() => editar(m)}>Editar</Botao>}
       <Botao estilo="red" icone="trash-2" onClick={excluir}>Excluir</Botao></div>
   </Tela>;
 }
@@ -73,7 +76,7 @@ export function Salvo() {
       [dados.descricao.trim() || NOME_TIPO[dados.tipo], <span className="num">{reais(dados.valorCentavos)}</span>],
       ['Data', diaPorExtenso(dados.data, hoje)],
       dados.status === 'prevista' && ['Situação', 'Prevista'],
-      ...mudaram.map(c => [`Saldo de ${c.nome}`, <span className="num">{reais(c.saldoAtualCentavos)}</span>] as const),
+      ...mudaram.map(c => [`Saldo de ${c.nome}`, <span className="num"><Valor centavos={c.saldoAtualCentavos} /></span>] as const),
     ]} /></div></div>
     <div className="foot"><Botao onClick={() => irInicio()}>Ir para o início</Botao><Botao estilo="gho" onClick={() => comecar(true)}>Registrar outro</Botao><Botao estilo="gho" onClick={desfazer}>Desfazer</Botao></div></main>;
 }

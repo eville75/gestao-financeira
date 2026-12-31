@@ -33,7 +33,7 @@ export function Historico() {
     <div className="srch"><Icone nome="search" /><input className="inp" type="search" value={f.busca} placeholder="Procurar lançamento" aria-label="Procurar lançamento" onChange={e => mudar({ busca: e.target.value })} /></div>
     <div className="duo filtros">
       <select className="inp" aria-label="Mês" value={f.mes} onChange={e => mudar({ mes: e.target.value })}>
-        <option value="">Todos os meses</option>{Array.from({ length: 19 }, (_, i) => somarMeses(mesAtual, 6 - i)).map(m => <option key={m} value={m}>{mesCurto(m)}</option>)}</select>
+        <option value="">Todos os meses</option>{Array.from({ length: 43 }, (_, i) => somarMeses(mesAtual, 6 - i)).map(m => <option key={m} value={m}>{mesCurto(m)}</option>)}</select>
       <select className="inp" aria-label="Categoria" value={f.categoriaId} onChange={e => mudar({ categoriaId: e.target.value })}>
         <option value="">Categorias</option>{categorias.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></div>
     <Escolha nome="tipo" rotulo="Tipo" estilo="pills four" valor={f.tipo} aoMudar={t => mudar({ tipo: t as Filtro['tipo'] })}

@@ -6,15 +6,18 @@ import { resumir } from '../dominio/movimentacoes';
 import { useDados, useMovimentacoes } from '../estado/dados';
 import { useRascunho } from '../estado/rascunho';
 import { ir } from '../estado/rotas';
+import { LinhaCofrinho } from './Cofrinho';
 import { useDentro } from '../estado/sessao';
+import { consultasDoInicio } from '../servicos/adiantar';
 
 export function Inicio() {
   const { perfil } = useDentro();
-  const { contas, pronto, falha, hoje, oculto, alternarOculto } = useDados();
+  const { contas, cofrinhos, pronto, falha, hoje, oculto, alternarOculto } = useDados();
   const { comecar } = useRascunho();
   const mes = mesDe(hoje);
-  const doMes = useMovimentacoes({ mes });
-  const recentes = useMovimentacoes({ ateData: hoje, limite: 6 });
+  const [consultaMes, consultaRecentes] = consultasDoInicio(hoje);
+  const doMes = useMovimentacoes(consultaMes);
+  const recentes = useMovimentacoes(consultaRecentes);
   const nome = perfil.nome.split(' ')[0];
 
   if (falha) return <main className="scr tabs"><div className="body"><h1 tabIndex={-1} className="titulo-aba">Início</h1><Falhou tipo={falha} /></div></main>;
@@ -37,6 +40,9 @@ export function Inicio() {
       : <section className="hero"><p>Você tem hoje</p><p className="big num" data-teste="saldo"><Valor centavos={total} /></p>
         <Botao icone="plus" onClick={() => comecar()}>Adicionar novo lançamento</Botao>
         <button type="button" className="go" onClick={() => ir('/contas')}>{emUso === 1 ? 'Ver minha conta' : `Ver minhas ${emUso} contas`}<Icone nome="chevron-right" /></button></section>}
+
+    {contas.length + cofrinhos.length > 0 && <div className="rows solto">{cofrinhos.some(c => c.ativa) ? cofrinhos.filter(c => c.ativa).map(c => <LinhaCofrinho key={c.id} c={c} />)
+      : <button type="button" className="row" onClick={() => ir('/cofrinho/novo')}><Ponto icone="piggy-bank" /><span><b>Criar um cofrinho</b><small>Guarde dinheiro fora do seu saldo</small></span><Icone nome="chevron-right" /></button>}</div>}
 
     <LinhaInstalar envolver={l => <div className="rows solto">{l}</div>} />
 
