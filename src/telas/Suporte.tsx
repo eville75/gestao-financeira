@@ -7,7 +7,7 @@ import { reais } from '../dominio/dinheiro';
 import type { CodigoSuporte, Conta, Movimentacao } from '../dominio/tipos';
 import { useAvisos } from '../estado/avisos';
 import { useDentro } from '../estado/sessao';
-import { mensagemDeErro } from '../servicos/erros';
+import { mensagemDeErro, tipoDeFalha, type Falha } from '../servicos/erros';
 import { abrirComCodigo, codigoVale, encerrarSuporte, gerarCodigo, lerParaAtendimento, MINUTOS, observarCodigos, type Atendimento } from '../servicos/suporte';
 
 function useAgora() {
@@ -31,10 +31,10 @@ export function Ajuda() {
   const { avisar } = useAvisos();
   const agora = useAgora();
   const [codigos, setCodigos] = useState<CodigoSuporte[]>();
-  const [falhou, setFalhou] = useState(false);
+  const [falha, setFalha] = useState<Falha | null>(null);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  useEffect(() => observarCodigos(uid, setCodigos, () => setFalhou(true)), [uid]);
+  useEffect(() => observarCodigos(uid, setCodigos, e => setFalha(tipoDeFalha(e))), [uid]);
 
   const atual = codigos?.find(c => codigoVale(c, agora));
   const fazer = async (acao: () => Promise<unknown>, aviso?: string) => {
@@ -47,7 +47,7 @@ export function Ajuda() {
     : [c.encerradoEm ? 'Código cancelado por você' : 'Código venceu sem uso', quando((c.encerradoEm ?? c.expiraEm).toMillis())];
   const anteriores = codigos?.filter(c => c !== atual).slice(0, 8) ?? [];
 
-  if (falhou || !codigos) return <Tela titulo="Ajuda técnica" reserva="/ajustes">{falhou ? <Falhou /> : <Carregando />}</Tela>;
+  if (falha || !codigos) return <Tela titulo="Ajuda técnica" reserva="/ajustes">{falha ? <Falhou tipo={falha} /> : <Carregando />}</Tela>;
   return <Tela titulo="Ajuda técnica" reserva="/ajustes" rodape={<><Erro texto={erro} />{atual
     ? <Botao estilo="red" ocupado={ocupado} onClick={() => fazer(() => encerrarSuporte(atual.id, uid, uid), atual.usadoEm ? 'Acesso encerrado.' : 'Código cancelado.')}>{atual.usadoEm ? 'Encerrar acesso agora' : 'Cancelar código'}</Botao>
     : <Botao icone="key-round" ocupado={ocupado} onClick={() => fazer(() => gerarCodigo(uid))}>Gerar código</Botao>}</>}>

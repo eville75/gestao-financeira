@@ -149,6 +149,18 @@ try {
     assert(await p.evaluate(() => [...document.querySelectorAll('.body')].every(e => e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth));
     await p.context().close();
   });
+  await passo('tablet e computador: menu lateral, sem sobra nem corte, valor pelo teclado', async () => {
+    await Promise.all([['tablet', 820, 1180], ['tablet-deitado', 1180, 820], ['celular-deitado', 844, 390], ['computador', 1440, 900]].map(async ([nome, width, height]) => {
+      const p = await abrir('chefe@gmail.com', 'Desktop Chrome', { viewport: { width, height } }); await titulo(p, /Saiba para onde/); await foto(p, `20-${nome}-entrada`);
+      await entrar(p); await espera(p, 'saldo', 'R$ 5.600,00'); await p.locator('.row', { hasText: 'Moradia' }).or(p.locator('.row', { hasText: 'Casa' })).first().waitFor(); await foto(p, `21-${nome}-inicio`);
+      const cabe = async onde => assert(await p.evaluate(() => [...document.querySelectorAll('.body, #nav')].every(e => e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), `${nome}: ${onde} passa da largura`);
+      const menu = await p.locator('#nav').boundingBox(), corpo = await p.locator('.scr').boundingBox(); assert(menu.x === 0 && menu.height === height && corpo.x === menu.width, `${nome}: menu fora do lugar`); await cabe('início');
+      await botao(p, 'Histórico', true).click(); await titulo(p, 'Histórico'); await p.locator('.rows .row').first().waitFor(); await cabe('histórico'); await foto(p, `22-${nome}-historico`);
+      await botao(p, 'Ajustes', true).click(); await botao(p, /Contas/).click(); await titulo(p, 'Contas'); assert.equal((await p.locator('#nav [aria-current]').textContent()).trim(), 'Ajustes'); await cabe('contas');
+      await botao(p, 'Novo lançamento', true).click(); await p.keyboard.type('4590'); await p.keyboard.press('Backspace'); await espera(p, 'valor', 'R$ 4,59'); await cabe('valor'); await foto(p, `23-${nome}-valor`);
+      await continuar(p); await cabe('categoria'); await foto(p, `24-${nome}-categoria`); await botao(p, 'Fechar').click(); await foto(p, `25-${nome}-painel`); await botao(p, 'Descartar').click(); await titulo(p, 'Contas'); await p.context().close();
+    }));
+  });
 } catch { /* já registrado */ }
 await navegador.close(); await servidor.close();
 if (falhas.length) { console.log('\nFalhas:\n' + falhas.join('\n')); process.exit(1); }

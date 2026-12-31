@@ -8,7 +8,7 @@ import { useRascunho } from '../estado/rascunho';
 import { ir, irInicio } from '../estado/rotas';
 import { useDentro } from '../estado/sessao';
 import { mudarTema, useTema, type Tema } from '../estado/tema';
-import { mensagemDeErro } from '../servicos/erros';
+import { mensagemDeErro, tipoDeFalha, type Falha } from '../servicos/erros';
 import { guardarTema } from '../servicos/perfil';
 import { autorizarPessoa, gmailValido, LIMITE_PESSOAS, observarPessoas, removerPessoa } from '../servicos/pessoas';
 import { sair } from '../servicos/sessao';
@@ -49,11 +49,11 @@ export function Pessoas() {
   const { usuario } = useDentro();
   const { avisar, perguntar } = useAvisos();
   const [pessoas, setPessoas] = useState<Autorizado[]>();
-  const [falhou, setFalhou] = useState(false);
+  const [falha, setFalha] = useState<Falha | null>(null);
   const [email, setEmail] = useState('');
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  useEffect(() => observarPessoas(setPessoas, () => setFalhou(true)), []);
+  useEffect(() => observarPessoas(setPessoas, e => setFalha(tipoDeFalha(e))), []);
 
   async function autorizar() {
     const e = email.trim().toLowerCase();
@@ -64,7 +64,7 @@ export function Pessoas() {
   }
   return <Tela titulo="Pessoas autorizadas" reserva="/ajustes">
     <p className="mut espaco">Só estas pessoas entram no aplicativo. Aqui você libera a entrada, mas não vê os dados de ninguém.</p>
-    {falhou ? <Falhou /> : !pessoas ? <Carregando /> : <>
+    {falha ? <Falhou tipo={falha} /> : !pessoas ? <Carregando /> : <>
       <div className="rows">{pessoas.map(p => <div className="row" key={p.id}><span className="dot">{p.id[0].toUpperCase()}</span><span><b>{p.id}</b><small>{p.papel === 'admin' ? 'Administrador' : p.ativo ? 'Pode entrar' : 'Bloqueada'}</small></span>
         {p.papel === 'usuario' && <button type="button" className="rnd perigo" aria-label={`Remover ${p.id}`} onClick={() => perguntar({ titulo: 'Remover o acesso?', texto: <p className="quebra">{p.id} não poderá mais entrar. Os dados dessa pessoa continuam guardados.</p>, sim: 'Remover', perigo: true, acao: async () => { await removerPessoa(p.id); avisar('Acesso removido.'); } })}><Icone nome="trash-2" /></button>}</div>)}</div>
       <p className="sm mut contagem">{pessoas.length} de {LIMITE_PESSOAS} lugares usados</p>

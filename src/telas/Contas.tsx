@@ -14,9 +14,9 @@ import { mensagemDeErro } from '../servicos/erros';
 export const NOME_TIPO_CONTA = { banco: 'Conta bancária', dinheiro: 'Dinheiro em espécie' };
 
 export function Contas() {
-  const { contas, pronto, falhou } = useDados();
+  const { contas, pronto, falha } = useDados();
   return <Tela titulo="Contas" reserva="/ajustes" rodape={<Botao estilo="sec2" icone="plus" onClick={() => ir('/conta/nova')}>Adicionar conta</Botao>}>
-    {falhou ? <Falhou /> : !pronto ? <Carregando /> : !contas.length ? <Vazio icone="landmark" titulo="Nenhuma conta ainda"><p className="mut espaco">Adicione o banco ou a carteira onde está o seu dinheiro.</p></Vazio> : <>
+    {falha ? <Falhou tipo={falha} /> : !pronto ? <Carregando /> : !contas.length ? <Vazio icone="landmark" titulo="Nenhuma conta ainda"><p className="mut espaco">Adicione o banco ou a carteira onde está o seu dinheiro.</p></Vazio> : <>
       <div className="hero"><p>Total nas contas</p><p className="big num sozinho"><Valor centavos={contas.reduce((s, c) => s + c.saldoAtualCentavos, 0)} /></p></div>
       <div className="rows solto">{contas.map(c => <button type="button" className="row" key={c.id} onClick={() => ir(`/conta/${c.id}`)}><Ponto icone={iconeConta(c)} />
         <span><b>{c.nome}</b><small>{NOME_TIPO_CONTA[c.tipo]}</small>{!c.ativa && <span className="tag">Fora de uso</span>}</span><span className="num"><Valor centavos={c.saldoAtualCentavos} /></span></button>)}</div></>}
@@ -24,10 +24,10 @@ export function Contas() {
 }
 
 export function EditarConta({ id }: { id: string }) {
-  const { contas, pronto, falhou } = useDados();
+  const { contas, pronto, falha } = useDados();
   if (id === 'nova') return <Formulario />;
   const conta = contas.find(c => c.id === id);
-  if (!conta) return <Tela titulo="Conta" reserva="/contas">{falhou ? <Falhou /> : pronto ? <Vazio icone="search" titulo="Esta conta não existe mais" /> : <Carregando />}</Tela>;
+  if (!conta) return <Tela titulo="Conta" reserva="/contas">{falha ? <Falhou tipo={falha} /> : pronto ? <Vazio icone="search" titulo="Esta conta não existe mais" /> : <Carregando />}</Tela>;
   return <Formulario conta={conta} />;
 }
 

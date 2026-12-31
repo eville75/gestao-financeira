@@ -3,10 +3,11 @@ import { hoje } from '../dominio/datas';
 import type { Categoria, Conta, Movimentacao } from '../dominio/tipos';
 import { observarCategorias } from '../servicos/categorias';
 import { observarContas } from '../servicos/contas';
+import { tipoDeFalha, type Falha } from '../servicos/erros';
 import { observarMovimentacoes, type Consulta } from '../servicos/movimentacoes';
 import { useDentro } from './sessao';
 
-interface Dados { uid: string; contas: Conta[]; categorias: Categoria[]; pronto: boolean; falhou: boolean; hoje: string; oculto: boolean; alternarOculto(): void }
+interface Dados { uid: string; contas: Conta[]; categorias: Categoria[]; pronto: boolean; falha: Falha | null; hoje: string; oculto: boolean; alternarOculto(): void }
 const Contexto = createContext<Dados | null>(null);
 export const useDados = () => useContext(Contexto)!;
 
@@ -19,12 +20,12 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   const { usuario: { uid } } = useDentro();
   const [contas, setContas] = useState<Conta[]>();
   const [categorias, setCategorias] = useState<Categoria[]>();
-  const [falhou, setFalhou] = useState(false);
+  const [falha, setFalha] = useState<Falha | null>(null);
   const [dia, setDia] = useState(hoje);
   const [oculto, setOculto] = useState(() => localStorage.getItem('gf-oculto') === '1');
 
   useEffect(() => {
-    const erro = () => setFalhou(true);
+    const erro = (e: unknown) => setFalha(tipoDeFalha(e));
     const parar = [observarContas(uid, setContas, erro), observarCategorias(uid, c => setCategorias(ordenar(c)), erro)];
     return () => { parar.forEach(f => f()); lembradas.clear(); };
   }, [uid]);
@@ -37,22 +38,36 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   }, []);
 
   const valor = useMemo<Dados>(() => ({
-    uid, contas: contas ?? [], categorias: categorias ?? [], pronto: Boolean(contas && categorias), falhou, hoje: dia, oculto,
+    uid, contas: contas ?? [], categorias: categorias ?? [], pronto: Boolean(contas && categorias), falha, hoje: dia, oculto,
     alternarOculto: () => setOculto(o => { localStorage.setItem('gf-oculto', o ? '0' : '1'); return !o; }),
-  }), [uid, contas, categorias, falhou, dia, oculto]);
+  }), [uid, contas, categorias, falha, dia, oculto]);
   return <Contexto value={valor}>{children}</Contexto>;
 }
 
+/** O banco encerra a escuta quando falha; enquanto ele prepara as buscas, é preciso pedir de novo. */
+const REPETIR_EM = 15_000;
 /** Última resposta de cada consulta, para a tela aparecer cheia ao voltar para ela. */
 const lembradas = new Map<string, Movimentacao[]>();
 
 export function useMovimentacoes({ mes, ateData, limite }: Consulta) {
   const { uid } = useDados();
   const chave = [uid, mes, ateData, limite].join('|');
-  const [resposta, setResposta] = useState<{ chave: string; lista?: Movimentacao[]; falhou?: boolean }>({ chave });
-  useEffect(() => observarMovimentacoes(uid, { mes, ateData, limite },
-    lista => { lembradas.set(chave, lista); setResposta({ chave, lista }); },
-    () => setResposta({ chave, falhou: true })), [uid, chave, mes, ateData, limite]);
-  const atual = resposta.chave === chave ? resposta : { chave };
-  return { lista: atual.lista ?? lembradas.get(chave), falhou: Boolean((atual as typeof resposta).falhou) };
+  const [resposta, setResposta] = useState<{ chave: string; lista?: Movimentacao[]; falha?: Falha }>({ chave });
+  useEffect(() => {
+    let parar = () => {}, espera: ReturnType<typeof setTimeout> | undefined;
+    const ouvir = () => {
+      parar = observarMovimentacoes(uid, { mes, ateData, limite },
+        lista => { lembradas.set(chave, lista); setResposta({ chave, lista }); },
+        e => {
+          const falha = tipoDeFalha(e);
+          setResposta({ chave, falha });
+          if (falha === 'preparando') espera = setTimeout(ouvir, REPETIR_EM);
+        });
+    };
+    ouvir();
+    return () => { parar(); clearTimeout(espera); };
+  }, [uid, chave, mes, ateData, limite]);
+  const atual: typeof resposta = resposta.chave === chave ? resposta : { chave };
+  const lista = atual.lista ?? lembradas.get(chave);
+  return { lista, falha: lista ? null : atual.falha ?? null };
 }

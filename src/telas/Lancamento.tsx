@@ -10,19 +10,20 @@ import { useDados } from '../estado/dados';
 import { useRascunho } from '../estado/rascunho';
 import { irInicio, Redirecionar, voltar } from '../estado/rotas';
 import { novoId } from '../servicos/caminhos';
+import { tipoDeFalha, type Falha } from '../servicos/erros';
 import { dadosDaMovimentacao, editarMovimentacao, excluirMovimentacao, observarMovimentacao } from '../servicos/movimentacoes';
 import { JA } from './Novo';
 
 export function Lancamento({ id }: { id: string }) {
   const { uid, categorias, hoje } = useDados();
   const [m, setM] = useState<Movimentacao | null>();
-  const [falhou, setFalhou] = useState(false);
+  const [falha, setFalha] = useState<Falha | null>(null);
   const { editar } = useRascunho();
   const { avisar, perguntar } = useAvisos();
   const nomeConta = useNomeConta();
-  useEffect(() => { setM(undefined); return observarMovimentacao(uid, id, setM, () => setFalhou(true)); }, [uid, id]);
+  useEffect(() => { setM(undefined); return observarMovimentacao(uid, id, setM, e => setFalha(tipoDeFalha(e))); }, [uid, id]);
 
-  if (falhou || m === undefined) return <Tela titulo="Lançamento">{falhou ? <Falhou /> : <Carregando />}</Tela>;
+  if (falha || m === undefined) return <Tela titulo="Lançamento">{falha ? <Falhou tipo={falha} /> : <Carregando />}</Tela>;
   if (!m || m.situacao !== 'ativa') return <Tela titulo="Lançamento"><Vazio icone="search" titulo="Este lançamento não existe mais" /></Tela>;
 
   const confirmar = () => {

@@ -12,7 +12,7 @@ export default defineConfig({
       manifest: {
         id: '/', name: 'Gestão Financeira', short_name: 'Finanças', lang: 'pt-BR',
         description: 'Anote gastos e receitas e veja quanto ainda sobra no mês.',
-        start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
+        start_url: '/', scope: '/', display: 'standalone',
         background_color: '#07070c', theme_color: '#07070c', categories: ['finance'],
         icons: [
           { src: '/icone-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
